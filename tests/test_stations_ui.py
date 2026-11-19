@@ -55,7 +55,7 @@ def test_stations_page_accessible_separate_view():
     assert 'id="view-stations" class="view"' in html
     assert 'id="stations-message" role="status" aria-live="polite"' in html
     assert 'id="stations-title" tabindex="-1"' in html
-    assert 'id="btn-hub-stations"' in html
+    assert 'id="btn-hub-stations"' not in html
     assert 'id="btn-speaker-stations"' in html
     assert '/app-static/stations.js' in html
     assert 'Assign to speaker button' not in html

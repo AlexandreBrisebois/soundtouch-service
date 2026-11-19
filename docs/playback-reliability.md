@@ -39,13 +39,19 @@ station or automatic replay is added. Raw ContentItem locations/accounts stay in
    exception applies only before selection, never to automatic starts or fade guards.
 2. Read the existing preset's ContentItem (`/presets`, read only), or identify AUX.
    A preset needs source and opaque location; compare other returned identity fields too.
-3. Set/read back volume zero **before** source selection. Stop on unconfirmed writes.
+3. Read the initial volume, then set/read back volume zero **before** source selection. Stop on unconfirmed writes.
    Do not roll volume back: that could amplify an old/manually selected source. A failed
    start may leave the speaker quiet.
 4. Send PRESET_n or AUX_INPUT directly, without POWER. Require fresh matching content
    and Playing before fading. Buffering, cached Playing and friendly names do not qualify.
 5. Guard each fade write against fresh source/playback/volume changes; confirm volume
-   rather than claiming a target was reached because HTTP succeeded.
+   rather than claiming a target was reached because HTTP succeeded. After an acknowledged
+   write, accept only monotonic actual-volume progress toward the pending target and wait
+   at most five seconds for convergence, bounded by the operation deadline. Relay playback
+   also checks actual and target values while retaining its identity and transport guards.
+   One pending write is allowed at a time; timeout or conflicting evidence stops further
+   writes. A lost acknowledgement is never retried. Some manual actions inside an observed
+   transition can be indistinguishable from the device's delayed response.
 
 There is no source whitelist. Offline fixtures cover realistic NAS STORED_MUSIC items,
 including server/playlist locations. If a firmware returns a different child-track identity
@@ -88,10 +94,7 @@ is no speaker-side atomic ownership API: same-source/same-volume actions and cha
 inside an in-flight command cannot always be distinguished. Physical-button interception
 is not instantaneous or infallible; real-device race qualification remains necessary.
 
-**Owner decision:** a newly due scheduled OFF preserves existing behavior and acts on
-whatever is currently playing, including manually started audio. It is not limited to
-Wisp-owned sessions. A manual change during an already-active fade cancels that fade and
-remaining writes. OFF checks fresh identity, playback and volume before toggling.
+**Occurrence-bound scheduled OFF:** scheduled OFF acts only on the exact verified automatic occurrence that started playback, across native radio, relay radio, preset/favorite NAS MP3, direct collections, and AUX. Manual Run Now, manual presets/volume/power, Cancel automation, and physical overrides release ownership so scheduled OFF skips rather than stopping manual audio. Fade-out begins at the configured OFF time and requests one verified POWER toggle after fade-down (and after bounded post-Stop confirmation for relay radio), polling up to 5 seconds for fresh Standby readback. Transient `BUFFERING` or verified child-track advancement inside a bound `STORED_MUSIC` collection does not falsely cancel fades or OFF.
 
 ## Budgets and schedules
 
@@ -101,14 +104,16 @@ remaining writes. OFF checks fresh identity, playback and volume before toggling
 - Start has a 30-second monotonic budget, including discovery/source readiness. Commands
   do not start after expiry. Discovery identity lookup waits up to 5 seconds collectively,
   with at most 64 endpoints and eight simultaneous reads.
-- Fades are finite, at most one hour. Elapsed-time targets avoid adding request latency
-  to every sleep. Duration plus 120 seconds bounds verification; slow devices end unknown
-  rather than extend indefinitely. Exact audible timing is not promised.
+- Fades are finite, at most one hour. Elapsed-time targets coalesce obsolete steps rather
+  than bursting delayed steps. Duration plus 120 seconds bounds verification; slow devices
+  end unknown rather than extend indefinitely. Exact audible timing is not promised.
 - Server-local `TZ` owns scheduling, as before. Next-run timestamps include UTC offsets.
   Spring-forward gaps are skipped; a repeated fall-back wall minute fires at most once
-  per local date/process. There is no catch-up scan for earlier missed minutes.
-- Startup-minute behavior remains pending the owner's decision. No durable run ledger
-  is added; current-minute startup semantics have not yet been changed.
+  per local date/process. Outstanding owned ends reconcile in-process if delayed, trimming
+  late fade-out to the remaining window, without catching up missed ON minutes.
+- Startup wall minutes already in progress are skipped for automatic ON to prevent replay
+  after restart. Restart clears operation ownership and warns that previous scheduled
+  shutdowns cannot be confirmed automatically.
 
 ## Qualification
 

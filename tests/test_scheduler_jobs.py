@@ -1,6 +1,9 @@
 from app.scheduler import jobs
 import json
 import logging
+from datetime import datetime
+
+import pytest
 
 
 def test_auto_on_job_sanitizes_arguments_and_uses_operation(monkeypatch):
@@ -352,3 +355,101 @@ def test_station_queue_preserves_direct_binding_and_routine_parameters(monkeypat
     assert args[1] is playback.run_on
     assert args[3:] == (None, 17, None, 20, False, None, 'b' * 32, True)
     assert args[2]['device_id'] == 'ABC'
+
+
+@pytest.fixture
+def scheduler_timezone(monkeypatch):
+    import time
+    monkeypatch.setenv('TZ', 'America/New_York')
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_occurrence_end_pairs_overnight_with_start_day(scheduler_timezone):
+    from datetime import timezone
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule.update(on_time='23:00', off_time='01:00', days=['monday'])
+    start = datetime(2026, 11, 3, 4, 0, tzinfo=timezone.utc).timestamp()
+    end = jobs._occurrence_end(start, schedule)
+    assert datetime.fromtimestamp(end).strftime('%A %Y-%m-%d %H:%M') == 'Tuesday 2026-11-03 01:00'
+
+
+def test_occurrence_end_shifts_spring_gap_and_selects_first_fold(scheduler_timezone):
+    from datetime import timezone
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule.update(on_time='23:00', off_time='02:30')
+    spring = datetime(2026, 3, 8, 4, 0, tzinfo=timezone.utc).timestamp()
+    assert datetime.fromtimestamp(jobs._occurrence_end(spring, schedule)).strftime('%H:%M') == '03:00'
+    schedule['off_time'] = '01:30'
+    fall = datetime(2026, 11, 1, 3, 0, tzinfo=timezone.utc).timestamp()
+    end = jobs._occurrence_end(fall, schedule)
+    assert datetime.fromtimestamp(end, timezone.utc).strftime('%H:%M') == '05:30'
+
+
+def test_reconcile_retries_worker_reservation_and_shortens_missed_fade(monkeypatch):
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule.update(on_time='06:00', off_time='07:00', fade_out_duration=60)
+    end = {'speaker': 'Room', 'schedule': schedule, 'end': 100.0,
+           'state': 'pending', 'reason': None, 'late_seconds': 0.0}
+    monkeypatch.setattr(jobs, '_scheduled_ends', {'op': end})
+    monkeypatch.setattr(jobs.playback, 'schedule_owner', lambda *args: True)
+    results = iter([None, {'state': 'accepted'}])
+    submitted = []
+    def queue(speaker, saved, owner, duration):
+        submitted.append((speaker, owner, duration))
+        return next(results)
+    monkeypatch.setattr(jobs, 'queue_off', queue)
+    jobs._reconcile_ends(110.0)
+    assert end['state'] == 'pending' and end['reason'] == 'worker_unavailable'
+    jobs._reconcile_ends(170.0)
+    jobs._reconcile_ends(180.0)
+    assert submitted == [('Room', 'op', 50.0), ('Room', 'op', 0.0)]
+    assert end['state'] == 'dispatching' and end['late_seconds'] == 70
+
+
+def test_reconcile_never_adopts_replacement_session(monkeypatch):
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    end = {'speaker': 'Room', 'schedule': schedule, 'end': 100.0,
+           'state': 'pending', 'reason': None, 'late_seconds': 0.0}
+    monkeypatch.setattr(jobs, '_scheduled_ends', {'old': end})
+    monkeypatch.setattr(jobs.playback, 'schedule_owner', lambda *args: False)
+    monkeypatch.setattr(jobs.playback, 'last', lambda _: {'operation_id': 'new', 'terminal': False})
+    monkeypatch.setattr(jobs, 'queue_off', lambda *args: pytest.fail('must not stop new owner'))
+    jobs._reconcile_ends(110.0)
+    assert end['state'] == 'skipped'
+
+
+def test_capture_end_keeps_original_schedule_after_edit(monkeypatch, scheduler_timezone):
+    from datetime import timezone
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule.update(on_time='23:00', off_time='01:00', fade_out_duration=60)
+    monkeypatch.setattr(jobs, '_scheduled_ends', {})
+    start = datetime(2026, 11, 3, 4, 0, tzinfo=timezone.utc).timestamp()
+    jobs._capture_end('Room', schedule, {'operation_id': 'op'}, start)
+    schedule.update(off_time='04:00', fade_out_duration=10, paused=True)
+    saved = jobs._scheduled_ends['op']['schedule']
+    assert saved['off_time'] == '01:00' and saved['fade_out_duration'] == 60
+
+
+def test_end_worker_does_not_claim_success_when_lease_unconfirmed(monkeypatch):
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    end = {'speaker': 'Room', 'schedule': schedule, 'end': 100.0,
+           'state': 'dispatching', 'reason': None, 'late_seconds': 0.0}
+    monkeypatch.setattr(jobs, '_scheduled_ends', {'op': end})
+    monkeypatch.setattr(jobs.playback, 'begin_schedule_off', lambda *args: None)
+    monkeypatch.setattr(jobs.playback, 'schedule_owner', lambda *args: True)
+    monkeypatch.setattr(jobs.playback, 'run_off', lambda *args: pytest.fail('must not write'))
+    jobs._execute_scheduled_off('Room', schedule, 'op', 0)
+    assert end['state'] == 'unknown' and end['reason'] == 'shutdown_ownership_unconfirmed'
+
+
+def test_off_only_runtime_explains_why_audio_is_not_adopted(monkeypatch):
+    schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule['on_time'] = None
+    monkeypatch.setattr(jobs, 'current_config', {'Room': [schedule]})
+    monkeypatch.setattr(jobs, '_scheduled_ends', {})
+    runtime = jobs.get_schedule_runtime('Room')[0]
+    assert runtime['end_state'] == 'skipped'
+    assert runtime['end_reason'] == 'schedule_no_owned_occurrence'

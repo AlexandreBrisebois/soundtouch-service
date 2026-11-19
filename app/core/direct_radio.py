@@ -86,7 +86,7 @@ def _ungrouped(op: playback.Operation) -> None:
         raise TestError('direct_grouped_or_zone_unknown')
 
 
-def _volume(op: playback.Operation) -> int:
+def _volume_pair(op: playback.Operation) -> tuple[int, int]:
     root = _get(op, 'volume', 'volume')
     if root.get('deviceID') != op['device_id'] or _text(root, 'muteenabled') not in ('false', '0'):
         raise TestError('direct_volume_identity_or_mute_unknown')
@@ -94,7 +94,14 @@ def _volume(op: playback.Operation) -> int:
         actual, target = int(_text(root, 'actualvolume')), int(_text(root, 'targetvolume'))
     except ValueError:
         raise TestError('direct_volume_unavailable') from None
-    if actual != target or not 0 <= actual <= 100:
+    if not 0 <= actual <= 100 or not 0 <= target <= 100:
+        raise TestError('direct_volume_unstable')
+    return actual, target
+
+
+def _volume(op: playback.Operation) -> int:
+    actual, target = _volume_pair(op)
+    if actual != target:
         raise TestError('direct_volume_unstable')
     return actual
 
@@ -117,15 +124,18 @@ def _idle(op: playback.Operation) -> bytes:
     return repr((source, state, ET.tostring(content) if content is not None else b'')).encode()
 
 
-def _snapshot(op: playback.Operation) -> dict[str, Any]:
+def _snapshot(op: playback.Operation, *, allow_unstable_volume: bool = False) -> dict[str, Any]:
     _ungrouped(op)
     position = _soap(_address(op), 'GetPositionInfo', playback._budget(op, 2))
     transport = _soap(_address(op), 'GetTransportInfo', playback._budget(op, 2))
     playing = _playing(op)
+    actual, target = _volume_pair(op)
+    if not allow_unstable_volume and actual != target:
+        raise TestError('direct_volume_unstable')
     return {'uri': _text(position, 'TrackURI'), 'state': _text(transport, 'CurrentTransportState'),
             'transport_status': _text(transport, 'CurrentTransportStatus'),
             'source': playing.get('source'), 'bose_state': _text(playing, 'playStatus'),
-            'volume': _volume(op)}
+            'volume': actual, 'target_volume': target}
 
 
 def _owned(snapshot: dict[str, Any], url: str, volume: int | None = None) -> bool:

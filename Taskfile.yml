@@ -11,8 +11,8 @@ tasks:
     desc: Validate all OpenSpec specs and changes
     dir: '{{.ROOT_DIR}}'
     preconditions:
-      - sh: test "$(openspec --version)" = '1.14.3'
-        msg: Install @fission-ai/openspec@1.14.3 before running spec:check
+      - sh: test "$(openspec --version)" = '2.1.0'
+        msg: Install @fission-ai/openspec@2.1.0 before running spec:check
     cmds:
       - openspec validate --all --strict --no-interactive
 

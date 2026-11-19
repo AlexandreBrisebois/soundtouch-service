@@ -13,7 +13,7 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "app" / "templates" / "index.ht
 NODE = shutil.which("node")
 
 
-def run_ui_checks(checks):
+def run_ui_checks(checks, *, include_modules=False):
     if NODE is None:
         pytest.skip("Node is unavailable; UI source assertions still run")
     source = re.findall(r"<script>(.*?)</script>", TEMPLATE.read_text(), re.S)[-1]
@@ -32,7 +32,8 @@ function element(id) {
       setAttribute(name, value) { this[name] = value; },
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
-      focus() {},
+      focus() { context.focused = this; },
+      querySelectorAll() { return []; },
       classList: {
         add: name => classes.add(name), remove: name => classes.delete(name),
         contains: name => classes.has(name),
@@ -56,7 +57,15 @@ const context = vm.createContext({
   fetch: async () => { throw new Error('Unexpected network access'); },
 });
 """
-    script = harness + f"\nvm.runInContext({json.dumps(source)}, context);\n"
+    script = harness
+    if include_modules:
+        ids = re.findall(r'id="([^"]+)"', TEMPLATE.read_text())
+        script += f"\nconst templateIds = new Set({json.dumps(ids)});\n"
+        script += "context.document.getElementById = id => templateIds.has(id) ? element(id) : null;\n"
+        for name in ('presets', 'stations', 'music'):
+            module = (TEMPLATE.parents[1] / 'static' / f'{name}.js').read_text()
+            script += f"vm.runInContext({json.dumps(module)}, context);\n"
+    script += f"\nvm.runInContext({json.dumps(source)}, context);\n"
     script += f"vm.runInContext({json.dumps('(async () => {' + checks + '})()')}, context).catch(error => {{ console.error(error); process.exitCode = 1; }});"
     result = subprocess.run([NODE, "-"], input=script, text=True, capture_output=True, timeout=15)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -91,6 +100,33 @@ def test_outcome_labels_and_timezone_are_honest():
       assert.equal(element('btn-cancel-operation').hidden, false);
       renderOperation({state: 'canceled', terminal: true});
       assert.equal(element('btn-cancel-operation').hidden, true);
+    """)
+
+
+def test_schedule_end_metadata_distinguishes_intent_and_verified_outcome():
+    run_ui_checks(r"""
+      const runtime = {next_run:'2026-10-22T08:00:00+02:00', next_event:'off',
+        fade_out_start:'2026-10-22T08:00:00+02:00',
+        intended_shutdown:'2026-10-22T08:01:00+02:00', timezone:'Unsupported/Zone'};
+      let text = nextRunSummary(runtime);
+      assert.match(text, /Fade-out starts: 2026-10-22T08:00:00\+02:00/);
+      assert.match(text, /Intended shutdown: 2026-10-22T08:01:00\+02:00/);
+      assert.doesNotMatch(text, /standby|confirmed/i);
+      assert.match(nextRunSummary({...runtime,end_state:'pending'}), /End waiting to run/);
+      assert.match(nextRunSummary({...runtime,end_state:'dispatched'}), /shutdown not confirmed/);
+      assert.match(nextRunSummary({...runtime,end_state:'dispatching'}), /shutdown not confirmed/);
+      assert.match(nextRunSummary({...runtime,end_state:'unknown'}), /could not be confirmed/);
+      assert.match(nextRunSummary({...runtime,end_state:'skipped'}), /shutdown skipped/);
+      assert.match(nextRunSummary({...runtime,end_state:'completed'}), /Speaker reported standby/);
+      text = nextRunSummary({...runtime,fade_state:'completed',shutdown_state:'unknown'});
+      assert.match(text, /Fade completed/);
+      assert.match(text, /Shutdown could not be confirmed/);
+      assert.doesNotMatch(text, /Speaker reported standby/);
+      assert.match(nextRunSummary({...runtime,end_late_seconds:2.1}), /delayed by 3 seconds/);
+      assert.match(nextRunSummary({...runtime,ownership_released:true}), /shutdown will not run/);
+      assert.match(nextRunSummary({...runtime,startup_ownership_lost:true}), /Service restarted/);
+      assert.doesNotMatch(nextRunSummary({...runtime,end_reason:'secret-account-and-url'}), /secret-account/);
+      assert.match(nextRunSummary({...runtime,paused:true}), /^Paused/);
     """)
 
 
@@ -341,14 +377,13 @@ def test_save_submits_only_the_selected_source_with_explicit_clear_fields():
     """)
 
 
-def test_supporting_setup_is_collapsed_below_devices_and_schedules():
+def test_home_settings_removed_and_speaker_settings_preserved():
     text = TEMPLATE.read_text()
-    assert '<details class="support-settings" id="hub-settings">' in text
+    assert 'id="hub-settings"' not in text
     assert '<details class="support-settings" id="speaker-settings">' in text
-    assert text.index('id="speaker-list"') < text.index('id="hub-settings"') < text.index('id="btn-hub-stations"')
-    assert text.index('id="schedule-list"') < text.index('id="btn-add-schedule"') < text.index('id="speaker-settings"') < text.index('id="btn-manage-presets"')
-    assert 'speaker-settings\').addEventListener' not in text
-    assert 'hub-settings\').addEventListener' not in text
+    assert text.index('id="schedule-list"') < text.index('id="btn-add-schedule"') < text.index('id="btn-manage-presets"')
+    assert 'aria-controls="presets-panel">Music libraries &amp; speaker buttons</button>' in text
+    assert text.index('id="speaker-settings"') < text.index('id="btn-speaker-stations"') < text.index('id="btn-manage-presets"')
 
 
 def test_speaker_button_selection_is_exposed_to_assistive_technology():

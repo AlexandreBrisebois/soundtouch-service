@@ -1,5 +1,12 @@
 # Music libraries: native registration and recovery
 
+Open **Music > Radio** for the global radio library, or **Music > Music Libraries**
+for shared NAS libraries. The home speaker list has no Settings section. Speaker
+Settings is preserved: open **Speakers > [speaker] > Settings > Music libraries &
+speaker buttons** to see current six-slot assignments and the existing favorites,
+browsing, scheduling, test and assignment actions. Its Radio library shortcut also
+remains available.
+
 Music Libraries is shared across speakers. A library can be visible to several
 speakers but registered or Ready on only some. Wisp asks speakers for their own
 media-server discovery results; it does not mount your NAS or replace Bose/Marge.

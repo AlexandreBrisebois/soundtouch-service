@@ -166,3 +166,68 @@ def test_change_music_to_radio_preserves_existing_draft_and_source_origin():
       assert.equal(activeView,'form');assert.equal(editingSchedule,existing);assert.equal(editingOrigin.speaker,'Living Room');assert.equal(currentSpeaker,'Kitchen');assert.equal(element('f-play-kind').value,'radio');assert.equal(element('f-station').value,'jazz');assert.equal(element('f-name').value,'Quiet edited routine');assert.equal(element('f-on').value,'08:10');assert.equal(element('f-off').value,'09:20');assert.equal(element('f-volume').value,'17');assert.equal(fadeIn,3);assert.equal(fadeOut,4);assert.equal(changingMusic,false);
       await element('btn-save').listeners.click();assert.equal(writes.length,1);const saved=writes[0];assert.equal(saved.path,'/api/Kitchen/schedules');assert.equal(saved.payload.previous_name,'Wakeup');assert.equal(saved.payload.previous_speaker,'Living Room');assert.equal(saved.payload.previous_speaker_id,'ABC');assert.deepEqual(saved.payload.previous_collection,original);assert.equal(saved.payload.collection,null);assert.equal(saved.payload.station_id,'jazz');assert.equal(saved.payload.speaker_id,undefined);assert.equal(saved.payload.name,'Quiet edited routine');assert.deepEqual(saved.payload.days,['tuesday']);assert.equal(saved.payload.volume,17);assert.equal(saved.payload.fade_in_duration,180);assert.equal(saved.payload.fade_out_duration,240);assert.equal(saved.payload.paused,true);assert.equal(saved.payload.review_token,'original-review');
     """)
+
+
+def test_home_cleanup_preserves_speaker_settings_and_global_music_routes():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('navigation_ui', ROOT / 'tests/test_playback_ui.py')
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    run_ui_checks = helper.run_ui_checks
+
+    html = (ROOT / 'app/templates/index.html').read_text(encoding='utf-8')
+    assert 'id="hub-settings"' not in html
+    assert 'id="speaker-settings"' in html
+    assert '>Settings</summary>' in html
+    assert 'aria-controls="presets-panel">Music libraries &amp; speaker buttons</button>' in html
+    assert '<h3>Wisp favorites</h3>' in html
+    run_ui_checks(r"""
+      const calls=[];
+      fetch=async(path,options={})=>{
+        calls.push({path,method:options.method || 'GET'});
+        let body={};
+        if(path.endsWith('/favorites')) body={favorites:[{id:'f',name:'Morning',slot:2,state:'readback_matched'}],sources:[],presets:Array.from({length:6},(_,i)=>({slot:i+1,name:i===1?'Morning':'Empty'}))};
+        else if(path==='/api/music-libraries') body={libraries:[],speakers:[{name:'Kitchen'}]};
+        else if(path==='/api/stations') body={stations:[]};
+        return {ok:true,json:async()=>body};
+      };
+      currentSpeaker='Kitchen';
+      showView('speaker');
+      element('speaker-settings').open=true;
+      await element('btn-manage-presets').listeners.click();
+      assert.equal(element('speaker-settings').open,true);
+      assert.equal(element('presets-panel').hidden,false);
+      assert.equal(element('presets-title').textContent,'Presets · Kitchen');
+      assert.equal(element('btn-manage-presets')['aria-expanded'],'true');
+      assert.equal(element('preset-native-slots').children.length,6);
+      assert.equal(element('preset-native-slots').children[1].textContent,'Button 2: Morning');
+      assert.equal(element('preset-native-slots').children[5].textContent,'Button 6: Empty');
+      assert.equal(element('preset-slot').children.length,6);
+      const favorite=element('preset-favorites').children[0];
+      assert.equal(favorite.children[0].textContent,'Morning');
+      assert.equal(favorite.children[2].textContent,'Use in a schedule');
+      assert.equal(favorite.children[3].textContent,'Test quietly…');
+      element('presets-close').listeners.click();
+      assert.equal(element('presets-panel').hidden,true);
+      assert.equal(element('btn-manage-presets')['aria-expanded'],'false');
+      assert.equal(focused,element('btn-manage-presets'));
+      await element('btn-speaker-stations').listeners.click();
+      assert.equal(activeView,'stations');
+      element('btn-stations-back').listeners.click();
+      assert.equal(activeView,'speaker');
+      await element('dock-music').listeners.click();
+      assert.equal(activeView,'music');
+      assert.equal(element('dock-music')['aria-current'],'page');
+      await element('music-radio').listeners.click();
+      assert.equal(activeView,'stations');
+      element('btn-stations-back').listeners.click();
+      await Promise.resolve();
+      assert.equal(activeView,'music');
+      element('music-libraries').listeners.click();
+      assert.equal(activeView,'music');
+      let returned=false;loadHub=()=>{returned=true;showView('hub');};
+      element('dock-speakers').listeners.click();
+      assert.equal(returned,true);assert.equal(activeView,'hub');
+      assert.equal(element('dock-speakers')['aria-current'],'page');
+      assert.equal(calls.every(call=>call.method==='GET'),true);
+    """, include_modules=True)

@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install pinned OpenSpec CLI
-        run: npm install --global @fission-ai/openspec@1.14.3
+        run: npm install --global @fission-ai/openspec@2.1.0
       - name: Validate all specs and changes
         run: openspec validate --all --strict --no-interactive
 

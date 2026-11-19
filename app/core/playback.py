@@ -3,10 +3,12 @@
 Only fresh device readback establishes speaker-reported Playing, never audibility.
 No command is retried. Failed/ambiguous writes leave volume as-is, without rollback.
 """
+import copy
+import math
 import threading
 import time
 import uuid
-from typing import Any, Callable, TypedDict
+from typing import Any, Callable, Mapping, TypedDict
 
 from app.core import control, discovery, status
 
@@ -21,6 +23,7 @@ class Operation(TypedDict):
     outcome: dict[str, Any]
     canceled: threading.Event
     changed: threading.Event
+    volume_done: threading.Event
     device_id: str | None
     expected: status.ContentIdentity | dict[str, str] | None
     expected_volume: int | None
@@ -29,6 +32,9 @@ class Operation(TypedDict):
     initial_state: str
     verified: bool
     pending_volume: int | None
+    preempt_fade_up: bool
+    collection_container: dict[str, Any] | None
+    collection_members: set[str] | None
     radio_idle: dict[str, Any] | None
     recovery: dict[str, Any] | None
 
@@ -67,6 +73,142 @@ def current(op: Operation) -> bool:
         return _operations.get(op['speaker']) is op and not op['canceled'].is_set()
 
 
+def confirm_schedule_owner(op: Operation) -> None:
+    """Record only an automatic occurrence with freshly verified playback."""
+    with _lock:
+        if current(op) and op['outcome'].get('automatic_schedule'):
+            op['outcome']['schedule_playback_verified'] = True
+
+
+def schedule_owner(speaker: str, operation_id: str) -> bool:
+    """Check occurrence provenance without adopting current speaker state."""
+    with _lock:
+        op = _operations.get(speaker)
+        return bool(op and current(op)
+                    and op['outcome'].get('operation_id') == operation_id
+                    and op['outcome'].get('automatic_schedule')
+                    and op['outcome'].get('schedule_playback_verified')
+                    and op['outcome'].get('state') not in {'canceled', 'failed', 'skipped'}
+                    and (not op['outcome'].get('terminal')
+                         or op['outcome'].get('state') == 'playing'
+                         or op['outcome'].get('reason') == 'volume_not_confirmed'))
+
+
+def _resolve_pending_schedule_volume(speaker: str, operation_id: str) -> None:
+    """Read-only reconciliation of an acknowledged volume transition."""
+    from app.core import direct_radio, radio_relay
+    with _lock:
+        op = _operations.get(speaker)
+        if (not op or not schedule_owner(speaker, operation_id)
+                or op['pending_volume'] is None
+                or op['outcome'].get('reason') != 'volume_not_confirmed'):
+            return
+        pending, identity = op['pending_volume'], op['device_id']
+        is_relay = op['outcome'].get('radio_mode') == 'relay'
+        expected = op['expected']
+    device = discovery.resolve_device(speaker, identity)
+    if not device or status.get_device_id(device['ip'], timeout=5.0) != identity:
+        return
+    if is_relay:
+        session = radio_relay.for_device(identity)
+        if session is None or session['owner'] != operation_id:
+            return
+        saved_deadline = op['deadline']
+        op['deadline'] = max(saved_deadline, time.monotonic() + 5.0)
+        try:
+            snapshot = direct_radio._snapshot(op)
+        except Exception:
+            return
+        finally:
+            op['deadline'] = saved_deadline
+        if not direct_radio._owned(snapshot, session['url'], pending):
+            return
+    else:
+        observed = status.get_now_playing(device['ip'], timeout=5.0)
+        volume = status.get_volume(device['ip'], timeout=5.0)
+        if (observed.get('device_id') != identity or not observed.get('observed_at')
+                or observed.get('status', '').upper() not in {'PLAYING', 'BUFFERING'}
+                or not expected or volume != pending):
+            return
+        saved_deadline = op['deadline']
+        op['deadline'] = max(saved_deadline, time.monotonic() + 5.0)
+        try:
+            if not _matches_op(op, observed, device['ip']):
+                return
+        finally:
+            op['deadline'] = saved_deadline
+    with _lock:
+        if schedule_owner(speaker, operation_id) and op['pending_volume'] == pending:
+            op['expected_volume'] = pending
+            op['pending_volume'] = None
+
+
+def begin_schedule_off(speaker: str, operation_id: str, schedule: Mapping[str, Any]) -> Operation | None:
+    """Atomically transfer only the exact verified automatic occurrence to OFF."""
+    from app.core import radio_relay
+    wait_event: threading.Event | None = None
+    with _lock:
+        if schedule_owner(speaker, operation_id):
+            previous = _operations[speaker]
+            if (previous['outcome'].get('schedule_name') == schedule.get('name')
+                    and (not schedule.get('speaker_id') or previous['device_id'] == schedule['speaker_id'])
+                    and not previous['outcome'].get('terminal')):
+                previous['preempt_fade_up'] = True
+                if previous['pending_volume'] is None:
+                    previous['changed'].set()
+                elif not previous['volume_done'].is_set():
+                    wait_event = previous['volume_done']
+    if wait_event is not None:
+        wait_event.wait(timeout=8.5)
+    _resolve_pending_schedule_volume(speaker, operation_id)
+    with _lock:
+        if not schedule_owner(speaker, operation_id):
+            return None
+        previous = _operations[speaker]
+        if (previous['outcome'].get('schedule_name') != schedule.get('name')
+                or (schedule.get('speaker_id') and previous['device_id'] != schedule['speaker_id'])):
+            return None
+        session = radio_relay.for_device(previous['device_id'])
+        if (session is None and previous['recovery'] is not None
+                and previous['outcome'].get('state') in {'playing', 'recovery_pending', 'recovering'}):
+            station_id = previous['outcome'].get('station_id')
+            device_id = previous['device_id']
+            op = begin(speaker, previous['outcome']['schedule_name'], device_id)
+            op['mode'] = 'recovery_cancel'
+            op['outcome'].update(
+                station_id=station_id, speaker_id=device_id, radio_mode='relay',
+                recovery_state='canceled', stops_operation_id=operation_id,
+                scheduled_shutdown=True, fade_state='skipped', shutdown_state='completed')
+            return op
+        if previous['pending_volume'] is not None:
+            return None
+        expected, volume = previous['expected'], previous['expected_volume']
+        container = copy.deepcopy(previous['collection_container'])
+        members = set(previous['collection_members']) if previous['collection_members'] is not None else None
+        station_id = previous['outcome'].get('station_id')
+        radio_mode = previous['outcome'].get('radio_mode')
+        if session is not None and session['owner'] != operation_id:
+            return None
+        if session is None and (not expected or volume is None):
+            return None
+        op = begin(speaker, previous['outcome']['schedule_name'], previous['device_id'],
+                   preserve_radio=session is not None)
+        op['collection_container'] = container
+        op['collection_members'] = members
+        if station_id:
+            op['outcome']['station_id'] = station_id
+        if radio_mode:
+            op['outcome']['radio_mode'] = radio_mode
+        op['outcome']['stops_operation_id'] = operation_id
+        op['outcome']['scheduled_shutdown'] = True
+        op['outcome']['fade_state'] = 'pending'
+        op['outcome']['shutdown_state'] = 'pending'
+        if session is None:
+            op['mode'] = 'native_station_off'
+            op['expected'], op['expected_volume'] = expected, volume
+        return op
+
+
 def finish(op: Operation, state: str, reason: str, observed_at: float | None = None) -> None:
     with _lock:
         if not current(op):
@@ -82,7 +224,13 @@ def finish(op: Operation, state: str, reason: str, observed_at: float | None = N
                 state, reason = 'unknown', 'radio_session_ended'
         if state in TERMINAL:
             op['verified'] = False
-            if state != 'playing':
+            preserve_for_end = (
+                state == 'unknown'
+                and reason == 'volume_not_confirmed'
+                and op['outcome'].get('automatic_schedule')
+                and op['outcome'].get('schedule_playback_verified')
+            )
+            if state != 'playing' and not preserve_for_end:
                 from app.core import radio_relay
                 radio_relay.cancel_owner(op['outcome']['operation_id'])
         op['outcome'].update(state=state, reason=reason, updated_at=time.time(),
@@ -121,12 +269,17 @@ def begin(speaker: str, schedule_name: str | None = None,
         previous_radio = radio_relay.for_device(device_id or _bindings.get(speaker)) if preserve_radio else None
         cancel(speaker, 'superseded', preserve_radio=preserve_radio)
         now = time.time()
+        volume_done = threading.Event()
+        volume_done.set()
         op: Operation = {
             'speaker': speaker, 'canceled': threading.Event(), 'changed': threading.Event(),
+            'volume_done': volume_done,
             'device_id': device_id or _bindings.get(speaker),
             'expected': None, 'expected_volume': None,
             'deadline': time.monotonic() + START_DEADLINE_SECONDS,
             'mode': 'on', 'initial_state': '', 'verified': False, 'pending_volume': None,
+            'preempt_fade_up': False,
+            'collection_container': None, 'collection_members': None,
             'radio_idle': idle, 'recovery': None,
             'outcome': {'operation_id': uuid.uuid4().hex, 'schedule_name': schedule_name,
                         'state': 'accepted', 'reason': 'queued', 'accepted_at': now,
@@ -704,13 +857,70 @@ def matches(expected: status.ContentIdentity | dict[str, str], data: status.Play
     )
 
 
+def _collection_member_locations(op: Operation, ip: str) -> set[str] | None:
+    """Resolve child locations inside a verified STORED_MUSIC container once, failing closed."""
+    if op['collection_members'] is not None:
+        return op['collection_members']
+    container = op['collection_container']
+    if (not isinstance(container, dict)
+            or container.get('source') != 'STORED_MUSIC'
+            or not container.get('sourceAccount')
+            or not container.get('location')
+            or not container.get('name')):
+        return None
+    from app.core import library
+    deadline = time.monotonic() + min(_budget(op, 5.0), 5.0)
+    members: set[str] = set()
+    start: int | None = 1
+    for _ in range(20):
+        if start is None or time.monotonic() >= deadline:
+            break
+        try:
+            page = library.navigate(ip, {'account': container['sourceAccount']}, container, start)
+        except (ValueError, KeyError, TypeError):
+            return None
+        for item in page.get('items', []):
+            if (isinstance(item, dict) and item.get('source') == 'STORED_MUSIC'
+                    and item.get('sourceAccount') == container['sourceAccount']
+                    and item.get('location')):
+                members.add(str(item['location']))
+        start = page.get('next_start')
+    if start is not None:
+        return None
+    op['collection_members'] = members
+    return members
+
+
+def _matches_op(op: Operation, data: status.PlaybackState, ip: str | None = None) -> bool:
+    expected = op['expected'] or {}
+    if matches(expected, data):
+        return True
+    if expected.get('source') != 'STORED_MUSIC' or op['collection_container'] is None:
+        return False
+    actual = data.get('content_identity') or {}
+    if (actual.get('source') != 'STORED_MUSIC'
+            or actual.get('sourceAccount') != expected.get('sourceAccount')
+            or not actual.get('location')):
+        return False
+    address = ip or _address(op, verify=False)
+    if address is None:
+        return False
+    members = _collection_member_locations(op, address)
+    return bool(members and actual['location'] in members)
+
+
 def _same_session(op: Operation, data: status.PlaybackState) -> bool:
     expected = op['expected'] or {}
+    current_status = data.get('status', '').upper()
     if op['mode'] == 'off':
+        allowed_status = (current_status in {'PLAYING', 'BUFFERING'}
+                          if op['initial_state'] in {'PLAYING', 'BUFFERING'}
+                          else current_status == op['initial_state'])
+        if op['outcome'].get('scheduled_shutdown'):
+            return _matches_op(op, data) and allowed_status
         actual = data.get('content_identity') or {'source': data.get('source_type', '')}
-        return (bool(expected.get('source')) and actual == expected
-                and data.get('status', '').upper() == op['initial_state'])
-    return matches(expected, data) and data.get('status', '').upper() == 'PLAYING'
+        return bool(expected.get('source')) and actual == expected and allowed_status
+    return _matches_op(op, data) and current_status in {'PLAYING', 'BUFFERING'}
 
 
 def _radio_idle_event_conflicts(evidence: dict[str, Any], data: dict[str, Any]) -> bool:
@@ -763,20 +973,85 @@ def _guard(op: Operation) -> bool:
 
 
 def _volume(op: Operation, value: int) -> bool:
-    op['pending_volume'] = value
-    if not _write(op, lambda ip: control.set_volume(ip, value, timeout=_budget(op, 3.0))):
+    op['volume_done'].clear()
+    try:
+        ip = _address(op)
+        if ip is None:
+            return False
+        baseline_state = _read(op, allow_unselected=not op['verified'])
+        baseline = status.get_volume(ip, timeout=_budget(op))
+        if baseline_state is None or baseline is None:
+            finish(op, 'unknown', 'volume_observation_unavailable')
+            return False
+        if op['verified'] and not _same_session(op, baseline_state):
+            finish(op, 'canceled', 'playback_changed')
+            return False
+        if op['verified'] and baseline != op['expected_volume']:
+            finish(op, 'canceled', 'volume_changed')
+            return False
+        if op['mode'] == 'on' and op['preempt_fade_up']:
+            return False
+        op['pending_volume'] = value
+        if not _write(op, lambda ip: control.set_volume(ip, value, timeout=_budget(op, 3.0))):
+            op['pending_volume'] = None
+            return False
+        deadline = min(op['deadline'], time.monotonic() + 5.0)
+        previous = baseline
+        while current(op) and time.monotonic() < deadline:
+            ip = _address(op)
+            if ip is None:
+                return False
+            state = _read(op, allow_unselected=not op['verified'])
+            if state is None:
+                return False
+            if (op['verified'] and not _same_session(op, state)) or (
+                    not op['verified'] and (state.get('status') != baseline_state.get('status')
+                    or state.get('source_type') != baseline_state.get('source_type')
+                    or state.get('content_identity') != baseline_state.get('content_identity'))):
+                finish(op, 'canceled', 'playback_changed')
+                return False
+            observed = status.get_volume(ip, timeout=min(_budget(op), max(0.0, deadline - time.monotonic())))
+            if observed is not None:
+                if not min(previous, value) <= observed <= max(previous, value):
+                    finish(op, 'canceled', 'volume_changed')
+                    return False
+                if observed == value:
+                    break
+                previous = observed
+            op['changed'].wait(min(.25, max(0.0, deadline - time.monotonic())))
+            op['changed'].clear()
+            if not current(op):
+                return False
+        else:
+            if current(op):
+                finish(op, 'unknown', 'volume_not_confirmed')
+            return False
+        op['expected_volume'] = value
         op['pending_volume'] = None
-        return False
-    ip = _address(op)
-    if ip is None:
-        return False
-    observed = status.get_volume(ip, timeout=_budget(op))
-    if observed != value:
-        finish(op, 'unknown', 'volume_not_confirmed')
-        return False
-    op['expected_volume'] = value
-    op['pending_volume'] = None
-    return current(op)
+        return current(op)
+    finally:
+        op['volume_done'].set()
+
+
+def _next_fade_target(
+    start_vol: int, end_vol: int, current_vol: int, elapsed: float, duration: float
+) -> tuple[int, float]:
+    """Compute the next monotonic fade target and due offset from elapsed time."""
+    if duration <= 0.0:
+        return end_vol, 0.0
+    if start_vol < end_vol:
+        total = end_vol - start_vol
+        steps_elapsed = min(total, int(math.floor(max(0.0, elapsed) * total / duration + 1e-9)))
+        target = max(current_vol + 1, min(end_vol, start_vol + steps_elapsed))
+        due = duration * (target - start_vol) / total
+        return target, due
+    total = start_vol - end_vol
+    if total <= 0:
+        return end_vol, 0.0
+    steps_elapsed = min(total, int(math.floor(max(0.0, elapsed) * total / duration + 1e-9)))
+    target = min(current_vol - 1, max(end_vol, start_vol - steps_elapsed))
+    due = duration * (start_vol - target) / total
+    return target, due
 
 
 def run_on(op: Operation, preset: int | None, volume: int, source: str | None = None,
@@ -808,6 +1083,7 @@ def run_on(op: Operation, preset: int | None, volume: int, source: str | None = 
                 raise ValueError('Collection speaker identity changed.')
             collection_content = collections.resolve(collection, op['speaker'])
             expected = {key: collection_content[key] for key in ('source', 'sourceAccount', 'location', 'type') if collection_content.get(key)}
+            op['collection_container'] = dict(collection_content)
             op['outcome'].update(source_kind='collection')
         except (ValueError, KeyError, TypeError) as exc:
             finish(op, 'skipped', 'collection_unavailable: ' + str(exc))
@@ -860,6 +1136,11 @@ def run_on(op: Operation, preset: int | None, volume: int, source: str | None = 
             if favorite['kind'] == 'radio' and expected['location'] != f"{favorites.radio_base()}/api/radio/{favorite_id}":
                 finish(op, 'unknown', 'radio_base_changed')
                 return
+            fav_content = favorite.get('content')
+            if (isinstance(fav_content, dict) and fav_content.get('source') == 'STORED_MUSIC'
+                    and str(fav_content.get('type', '')).lower() in {'dir', 'folder', 'playlist'}
+                    and fav_content.get('name')):
+                op['collection_container'] = dict(fav_content)
         except (ValueError, KeyError, TypeError):
             finish(op, 'unknown', 'favorite_unavailable')
             return
@@ -887,7 +1168,7 @@ def run_on(op: Operation, preset: int | None, volume: int, source: str | None = 
         data = _read(op)
         if data is None:
             return
-        if matches(expected, data) and data.get('status', '').upper() == 'PLAYING':
+        if _matches_op(op, data) and data.get('status', '').upper() == 'PLAYING':
             break
         if not wait(op, 0.25):
             return
@@ -895,16 +1176,35 @@ def run_on(op: Operation, preset: int | None, volume: int, source: str | None = 
         finish(op, 'unknown', 'playback_not_verified')
         return
     op['verified'] = True
+    confirm_schedule_owner(op)
     duration = min(MAX_FADE_SECONDS, max(0.0, fade_in_duration))
     op['deadline'] = time.monotonic() + duration + 120.0
-    steps = range(1, volume + 1) if duration > 0 else [volume]
-    fade_started = time.monotonic()
-    for value in steps:
-        due = fade_started + duration * value / max(volume, 1)
-        if not wait(op, max(0.0, due - time.monotonic())) or not _guard(op):
+    if duration > 0 and volume > 0:
+        fade_started = time.monotonic()
+        current_volume = 0
+        while current_volume < volume:
+            if op['preempt_fade_up'] or not current(op):
+                return
+            _, due = _next_fade_target(0, volume, current_volume, time.monotonic() - fade_started, duration)
+            if not wait(op, max(0.0, fade_started + due - time.monotonic())):
+                return
+            if op['preempt_fade_up'] or not current(op):
+                return
+            value, _ = _next_fade_target(0, volume, current_volume, time.monotonic() - fade_started, duration)
+            if not _guard(op):
+                return
+            if not _volume(op, value):
+                return
+            current_volume = value
+    elif volume > 0:
+        if op['preempt_fade_up'] or not current(op):
             return
-        if not _volume(op, value):
+        if not _guard(op):
             return
+        if not _volume(op, volume):
+            return
+    if op['preempt_fade_up'] or not current(op):
+        return
     if not _guard(op):
         return
     finish(op, 'playing', 'speaker_reported_playing', data.get('observed_at'))
@@ -914,58 +1214,135 @@ def run_off(op: Operation, fade_out_duration: float = 60) -> None:
     """Preserve existing OFF semantics, but never act after detected takeover."""
     if not current(op):
         return
+    scheduled = bool(op['outcome'].get('scheduled_shutdown'))
     if op['mode'] == 'recovery_cancel':
         finish(op, 'completed', 'radio_recovery_canceled_no_speaker_command')
         return
     protected_station = op['mode'] == 'native_station_off'
     op['mode'] = 'off'
+    if scheduled:
+        op['outcome'].setdefault('fade_state', 'pending')
+        op['outcome'].setdefault('shutdown_state', 'pending')
     finish(op, 'starting', 'checking_speaker')
     if _resolve(op) is None:
+        if scheduled and op['outcome'].get('state') != 'canceled':
+            op['outcome'].update(fade_state='unknown', shutdown_state='unknown')
         return
     from app.core import radio_relay, relay_playback
     session = radio_relay.for_device(op['device_id'])
     if session is not None and session['owner'] == op['outcome']['operation_id']:
-        relay_playback.run_off(op, session, fade_out_duration)
+        relay_playback.run_off(op, session, fade_out_duration, power_off=scheduled)
         return
     data = _read(op)
     if data is None:
+        if scheduled and op['outcome'].get('state') != 'canceled':
+            op['outcome'].update(fade_state='unknown', shutdown_state='unknown')
         return
     if data.get('status', '').upper() == 'STANDBY':
-        finish(op, 'skipped', 'already_standby', data.get('observed_at'))
+        if scheduled:
+            op['outcome'].update(fade_state='skipped', shutdown_state='completed')
+            finish(op, 'completed', 'already_standby', data.get('observed_at'))
+        else:
+            finish(op, 'skipped', 'already_standby', data.get('observed_at'))
         return
-    if protected_station and not matches(op['expected'] or {}, data):
-        finish(op, 'canceled', 'radio_station_changed')
+    if protected_station and not _matches_op(op, data):
+        if scheduled:
+            op['outcome'].update(fade_state='canceled', shutdown_state='canceled')
+        reason = ('radio_station_changed'
+                  if (op['outcome'].get('station_id') or op['outcome'].get('radio_mode') == 'native')
+                  else 'playback_changed')
+        finish(op, 'canceled', reason)
         return
     previous_volume = op['expected_volume']
     op['initial_state'] = data.get('status', '').upper()
-    op['expected'] = data.get('content_identity') or {'source': data.get('source_type', '')}
+    if not protected_station:
+        op['expected'] = data.get('content_identity') or {'source': data.get('source_type', '')}
     ip = _address(op)
     if ip is None:
+        if scheduled and op['outcome'].get('state') != 'canceled':
+            op['outcome'].update(fade_state='unknown', shutdown_state='unknown')
         return
     volume = status.get_volume(ip, timeout=_budget(op))
     if volume is None:
+        if scheduled:
+            op['outcome'].update(fade_state='unknown', shutdown_state='unknown')
         finish(op, 'unknown', 'volume_observation_unavailable')
         return
     if protected_station and volume != previous_volume:
+        if scheduled:
+            op['outcome'].update(fade_state='canceled', shutdown_state='canceled')
         finish(op, 'canceled', 'volume_changed')
         return
     op['expected_volume'] = volume
     op['verified'] = True
     duration = min(MAX_FADE_SECONDS, max(0.0, fade_out_duration))
     op['deadline'] = time.monotonic() + duration + 120.0
-    fade_started = time.monotonic()
-    for value in range(volume - 1, -1, -1) if duration > 0 else []:
-        due = fade_started + duration * (volume - value) / max(volume, 1)
-        if not wait(op, max(0.0, due - time.monotonic())) or not _guard(op):
-            return
-        if not _volume(op, value):
-            return
+    if duration > 0 and volume > 0:
+        if scheduled:
+            op['outcome']['fade_state'] = 'starting'
+        fade_started = time.monotonic()
+        current_volume = volume
+        while current_volume > 0:
+            _, due = _next_fade_target(volume, 0, current_volume, time.monotonic() - fade_started, duration)
+            if not wait(op, max(0.0, fade_started + due - time.monotonic())) or not _guard(op):
+                if scheduled:
+                    state = 'canceled' if op['outcome'].get('state') == 'canceled' else 'unknown'
+                    op['outcome'].update(fade_state=state, shutdown_state=state)
+                return
+            value, _ = _next_fade_target(volume, 0, current_volume, time.monotonic() - fade_started, duration)
+            if not _volume(op, value):
+                if scheduled:
+                    state = 'canceled' if op['outcome'].get('state') == 'canceled' else 'unknown'
+                    op['outcome'].update(fade_state=state, shutdown_state=state)
+                return
+            current_volume = value
+        if scheduled:
+            op['outcome']['fade_state'] = 'completed'
+    elif scheduled:
+        op['outcome']['fade_state'] = 'skipped'
     if not _guard(op):
+        if scheduled:
+            state = 'canceled' if op['outcome'].get('state') == 'canceled' else 'unknown'
+            op['outcome']['shutdown_state'] = state
         return
+    if scheduled:
+        op['outcome']['shutdown_state'] = 'starting'
     if not _write(op, lambda ip: control.power_action(ip, timeout=_budget(op, 3.0))):
+        if scheduled:
+            state = 'canceled' if op['outcome'].get('state') == 'canceled' else 'unknown'
+            op['outcome']['shutdown_state'] = state
         return
-    data = _read(op)
-    if data and data.get('status', '').upper() == 'STANDBY':
-        finish(op, 'completed', 'speaker_reported_standby', data.get('observed_at'))
-    elif data:
-        finish(op, 'unknown', 'standby_not_verified', data.get('observed_at'))
+    op['deadline'] = min(op['deadline'], time.monotonic() + 5.0)
+    last_data: status.PlaybackState | None = None
+    while current(op) and time.monotonic() < op['deadline']:
+        check_ip = _address(op, verify=False)
+        if check_ip is None:
+            if scheduled:
+                state = 'canceled' if op['outcome'].get('state') == 'canceled' else 'unknown'
+                op['outcome']['shutdown_state'] = state
+            return
+        last_data = status.get_now_playing(check_ip, timeout=_budget(op))
+        if not current(op):
+            if scheduled and op['outcome'].get('state') == 'canceled':
+                op['outcome']['shutdown_state'] = 'canceled'
+            return
+        observed_at = last_data.get('observed_at')
+        if (last_data.get('device_id') == op['device_id']
+                and isinstance(observed_at, (int, float)) and not isinstance(observed_at, bool)
+                and last_data.get('status', '').upper() == 'STANDBY'):
+            if scheduled:
+                op['outcome']['shutdown_state'] = 'completed'
+            finish(op, 'completed', 'speaker_reported_standby', observed_at)
+            return
+        remaining = op['deadline'] - time.monotonic()
+        if remaining <= 0:
+            break
+        op['changed'].wait(min(0.25, remaining))
+        op['changed'].clear()
+    if not current(op):
+        if scheduled and op['outcome'].get('state') == 'canceled':
+            op['outcome']['shutdown_state'] = 'canceled'
+        return
+    if scheduled:
+        op['outcome']['shutdown_state'] = 'unknown'
+    finish(op, 'unknown', 'standby_not_verified', last_data.get('observed_at') if last_data else None)

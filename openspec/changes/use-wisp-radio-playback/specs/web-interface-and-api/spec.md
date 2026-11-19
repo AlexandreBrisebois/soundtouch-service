@@ -3,11 +3,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: Keep supporting workflows separate and explicit
-The UI SHALL expose station-library and native NAS-preset workflows as separate views and actions. Saving a station SHALL not imply playback, station Play and Schedule SHALL initiate Wisp-managed radio paths, and radio stations SHALL NOT be offered for physical-button assignment. NAS preset assignment SHALL retain its preview and confirmation, and play, remove, and direct-test actions SHALL retain distinct confirmations and risks.
+The UI SHALL expose Speakers and Music navigation, with Radio and Music Libraries under Music, keeping station-library and native NAS-preset workflows separate and explicit. Play, Schedule, Assign, Test and Remove SHALL remain distinct deliberate actions with distinct confirmations and risks. Saving a station SHALL not imply playback, station Play and Schedule SHALL initiate Wisp-managed radio paths, and radio stations SHALL NOT be offered for physical-button assignment. Existing speaker controls, routines, immediate NAS playback, six-slot content readout, and NAS preset assignment preview and confirmation SHALL remain available.
 
 #### Scenario: User saves a station
-- **WHEN** the station form succeeds
-- **THEN** the UI reports that no playback or preset changed and refreshes the library
+- **WHEN** the tested station form succeeds
+- **THEN** the UI reports that no new playback or preset changed and refreshes global Radio
+
+#### Scenario: User navigates Music
+- **WHEN** the phone dock opens Music
+- **THEN** Radio and Music Libraries are clear destinations and choosing a library does not require choosing the eventual Play/Schedule/Assign speaker first
 
 #### Scenario: User opens station actions
 - **WHEN** a speaker and saved station are selected
@@ -41,4 +45,3 @@ The HTTP API SHALL reject station identifiers, radio URLs, and non-NAS content s
 #### Scenario: Client submits a station preset plan
 - **WHEN** a client sends `station_id` or `radio_url` to the preset-plan endpoint
 - **THEN** Wisp returns a validation error and leaves all six speaker presets unchanged
-

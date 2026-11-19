@@ -50,6 +50,49 @@ def test_quiet_before_selection_and_verified_nas_fade(device):
     assert playback.last('Room')['audible_confirmed'] is False
 
 
+def test_acknowledged_volume_waits_for_lagged_readback(device, monkeypatch):
+    reads = iter([15, 15, 7, 0])
+    monkeypatch.setattr(playback.status, 'get_volume', lambda *a, **kw: next(reads))
+    op = playback.begin('Room', 'Morning')
+    assert playback._resolve(op)
+    monkeypatch.setattr(op['changed'], 'wait', lambda timeout: False)
+    assert playback._volume(op, 0)
+    assert op['expected_volume'] == 0
+    assert device[2] == [('volume', 0)]
+
+
+def test_volume_outside_pending_transition_cancels(device, monkeypatch):
+    reads = iter([15, 16])
+    monkeypatch.setattr(playback.status, 'get_volume', lambda *a, **kw: next(reads))
+    op = playback.begin('Room', 'Morning')
+    assert playback._resolve(op)
+    assert not playback._volume(op, 0)
+    assert op['outcome']['reason'] == 'volume_changed'
+    assert device[2] == [('volume', 0)]
+
+
+def test_volume_timeout_never_retries_or_selects(device, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(playback.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(playback.status, 'get_volume', lambda *a, **kw: 15)
+    op = playback.begin('Room', 'Morning')
+    assert playback._resolve(op)
+    monkeypatch.setattr(op['changed'], 'wait', lambda delay: clock.__setitem__(0, clock[0] + delay))
+    assert not playback._volume(op, 0)
+    assert op['outcome']['reason'] == 'volume_not_confirmed'
+    assert device[2] == [('volume', 0)]
+
+
+def test_cancel_during_volume_convergence_sends_no_further_write(device, monkeypatch):
+    monkeypatch.setattr(playback.status, 'get_volume', lambda *a, **kw: 15)
+    op = playback.begin('Room', 'Morning')
+    assert playback._resolve(op)
+    monkeypatch.setattr(op['changed'], 'wait', lambda delay: playback.cancel('Room'))
+    assert not playback._volume(op, 0)
+    assert op['outcome']['state'] == 'canceled'
+    assert device[2] == [('volume', 0)]
+
+
 @pytest.mark.parametrize('state', ['OFFLINE', 'Unknown'])
 def test_unknown_never_blind_power(device, state):
     device[0]['status'] = state
@@ -545,8 +588,8 @@ def test_manual_idle_does_not_select_without_confirmed_zero_volume(device, monke
     monkeypatch.setattr(playback.status, 'get_volume', lambda *_, **kw: None)
     op = playback.begin('Room', 'Test favorite')
     playback.run_on(op, 1, 5, fade_in_duration=0, force=True)
-    assert device[2] == [('volume', 0)]
-    assert playback.last('Room')['reason'] == 'volume_not_confirmed'
+    assert device[2] == []
+    assert playback.last('Room')['reason'] == 'volume_observation_unavailable'
 
 
 @pytest.mark.parametrize('change', ['source', 'volume'])
@@ -588,5 +631,7 @@ def test_older_nonradio_schedule_off_cannot_steal_native_radio_operation(device,
     assert playback.current(op)
     assert not device[2]
     # A polite later automatic ON must not discard the original OFF ownership.
-    assert jobs.queue_on('Room', {'name': 'Later preset', 'speaker_id': 'ABC'})['operation_id'] == op['outcome']['operation_id']
+    skipped = jobs.queue_on('Room', {'name': 'Later preset', 'speaker_id': 'ABC'})
+    assert skipped['state'] == 'skipped'
+    assert 'operation_id' not in skipped
     assert playback.current(op)

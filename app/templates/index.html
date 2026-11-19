@@ -76,11 +76,6 @@
       <div class="section-label" id="hub-section-label">Speakers</div>
       <div class="spinner" id="hub-spinner"></div>
       <div id="speaker-list"></div>
-      <details class="support-settings" id="hub-settings">
-        <summary>Settings</summary>
-        <p class="preset-help">Manage the music available for your schedules.</p>
-        <button class="preset-action" id="btn-hub-stations" type="button">Radio library</button>
-      </details>
     </div>
 
     <div class="thumb-bar hub-actions">
@@ -215,10 +210,12 @@
           <input class="form-input" type="time" id="f-on" value="06:15">
         </div>
         <div class="form-group">
-          <label class="form-label" for="f-off">Off Time</label>
+          <label class="form-label" for="f-off">Fade-out start time</label>
           <input class="form-input" type="time" id="f-off" value="07:30">
         </div>
       </div>
+
+      <p class="preset-help">The speaker is intended to turn off after the fade-out finishes.</p>
 
       <!-- Volume -->
       <div class="form-group">
@@ -759,18 +756,55 @@ document.getElementById('btn-stop-radio').addEventListener('click', async () => 
   }
 });
 
+function runtimeTime(value, zone) {
+  if (!value) return null;
+  let when = value;
+  try {
+    if (zone && Number.isFinite(new Date(value).getTime())) when = new Date(value).toLocaleString(undefined, {
+      timeZone: zone, dateStyle: 'medium', timeStyle: 'short',
+    });
+  } catch { /* Keep the server's offset-bearing timestamp if the zone is unsupported. */ }
+  return when;
+}
+
 function nextRunSummary(runtime) {
   if (!runtime) return 'Next run unavailable';
   const zone = runtime.timezone || 'Time zone unavailable';
-  if (runtime.paused) return `Paused · ${zone}`;
-  if (!runtime.next_run) return `Next run unavailable · ${zone}`;
-  let when = runtime.next_run;
-  try {
-    if (runtime.timezone) when = new Date(runtime.next_run).toLocaleString(undefined, {
-      timeZone: runtime.timezone, dateStyle: 'medium', timeStyle: 'short',
-    });
-  } catch { /* Keep the server's offset-bearing timestamp if the zone is unsupported. */ }
-  return `Next run: ${when} (${zone})`;
+  const parts = [];
+  if (runtime.paused) parts.push('Paused');
+  else if (runtime.next_run) {
+    const label = runtime.next_event === 'off' ? 'Fade-out starts' : 'Next run';
+    parts.push(`${label}: ${runtimeTime(runtime.next_run, runtime.timezone)}`);
+  } else parts.push('Next run unavailable');
+  if (runtime.fade_out_start && !(runtime.next_event === 'off' && runtime.next_run === runtime.fade_out_start))
+    parts.push(`Fade-out starts: ${runtimeTime(runtime.fade_out_start, runtime.timezone)}`);
+  if (runtime.intended_shutdown)
+    parts.push(`Intended shutdown: ${runtimeTime(runtime.intended_shutdown, runtime.timezone)}`);
+  const endLabels = {
+    pending: 'End waiting to run', dispatched: 'End requested; shutdown not confirmed',
+    dispatching: 'End requested; shutdown not confirmed',
+    late: 'End delayed', skipped: 'Scheduled shutdown skipped',
+    unknown: 'Shutdown could not be confirmed', completed: 'Speaker reported standby',
+    canceled: 'Scheduled shutdown cancelled',
+  };
+  if (Object.hasOwn(endLabels, runtime.end_state)) parts.push(endLabels[runtime.end_state]);
+  const fadeLabels = {
+    pending: 'Fade pending', starting: 'Fading', completed: 'Fade completed',
+    skipped: 'Fade skipped', unknown: 'Fade could not be confirmed', canceled: 'Fade cancelled',
+  };
+  const shutdownLabels = {
+    pending: 'Shutdown pending', starting: 'Shutdown requested; standby not confirmed',
+    completed: 'Speaker reported standby', skipped: 'Shutdown skipped',
+    unknown: 'Shutdown could not be confirmed', canceled: 'Shutdown cancelled',
+  };
+  if (Object.hasOwn(fadeLabels, runtime.fade_state)) parts.push(fadeLabels[runtime.fade_state]);
+  if (Object.hasOwn(shutdownLabels, runtime.shutdown_state)) parts.push(shutdownLabels[runtime.shutdown_state]);
+  if (Number.isFinite(runtime.end_late_seconds) && runtime.end_late_seconds > 0)
+    parts.push(`End delayed by ${Math.ceil(runtime.end_late_seconds)} seconds`);
+  if (runtime.ownership_released) parts.push('Automation released; scheduled shutdown will not run');
+  if (runtime.startup_ownership_lost) parts.push('Service restarted; previous scheduled shutdown cannot be confirmed. Check the speaker.');
+  parts.push(zone);
+  return parts.join(' · ');
 }
 
 function renderScheduleRuntime() {

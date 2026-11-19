@@ -408,7 +408,6 @@
     el('stations-session-check').addEventListener('click',checkSession);
     el('stations-session-stop').addEventListener('click',stopSession);
 
-    el('btn-hub-stations').addEventListener('click', () => open('hub'));
     el('btn-speaker-stations').addEventListener('click', () => open('speaker'));
     el('btn-stations-back').addEventListener('click', () => { close(); deps.back(origin); });
     el('stations-refresh').addEventListener('click', refresh);

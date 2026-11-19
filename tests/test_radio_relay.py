@@ -186,7 +186,8 @@ def test_background_on_does_not_supersede_existing_radio(device, radio, monkeypa
     monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', object())
     schedule = {'name': 'Later', 'speaker_id': 'A'}
     result = jobs.queue_on('A', schedule)
-    assert result['operation_id'] == op['outcome']['operation_id']
+    assert result['state'] == 'skipped'
+    assert 'operation_id' not in result
     assert playback.current(op)
     assert not radio[0][0].closed
 

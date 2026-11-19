@@ -43,6 +43,62 @@ _queue_lock = threading.Lock()
 _config_lock = threading.RLock()
 _processed_occurrences: set[tuple[str, str, str, str]] = set()
 _occurrence_lock = threading.Lock()
+_scheduled_ends: dict[str, dict[str, Any]] = {}
+_end_lock = threading.RLock()
+_startup_ownership_lost = False
+
+
+def _local_instants(day: datetime, value: str) -> list[float]:
+    """Resolve a wall minute to distinct real instants, including DST folds."""
+    hour, minute = map(int, value.split(':'))
+    result = set()
+    for is_dst in (0, 1):
+        stamp = time.mktime((day.year, day.month, day.day, hour, minute, 0, 0, 0, is_dst))
+        observed = time.localtime(stamp)
+        if (observed.tm_year, observed.tm_mon, observed.tm_mday, observed.tm_hour, observed.tm_min) == (
+                day.year, day.month, day.day, hour, minute):
+            result.add(stamp)
+    return sorted(result)
+
+
+def _occurrence_end(start: float, schedule: Schedule) -> float | None:
+    """Return the captured end, resolving a spring gap forward to a valid minute."""
+    on_time, off_time = schedule.get('on_time'), schedule.get('off_time')
+    if not on_time or not off_time or on_time == off_time:
+        return None
+    local_start = datetime.fromtimestamp(start)
+    day = local_start.replace(hour=0, minute=0, second=0, microsecond=0)
+    if off_time < on_time:
+        day += timedelta(days=1)
+    hour, minute = map(int, off_time.split(':'))
+    candidate = day.replace(hour=hour, minute=minute)
+    # A DST gap can span multiple minutes. Bound the search to one local day.
+    for _ in range(24 * 60):
+        instants = [stamp for stamp in _local_instants(candidate, candidate.strftime('%H:%M')) if stamp > start]
+        if instants:
+            return min(instants)
+        candidate += timedelta(minutes=1)
+    return None
+
+
+MAX_ENDED_RECORDS = 64
+
+
+def _capture_end(speaker: str, schedule: Schedule, outcome: dict[str, Any] | None, start: float) -> None:
+    if not outcome or not outcome.get('operation_id'):
+        return
+    end = _occurrence_end(start, schedule)
+    if end is None:
+        return
+    with _end_lock:
+        _scheduled_ends[outcome['operation_id']] = {
+            'speaker': speaker, 'schedule': copy.deepcopy(schedule), 'end': end,
+            'state': 'pending', 'reason': None, 'late_seconds': 0.0,
+        }
+        finished = [op_id for op_id, entry in _scheduled_ends.items()
+                    if entry['state'] not in {'pending', 'dispatching'}]
+        for op_id in finished[:-MAX_ENDED_RECORDS]:
+            _scheduled_ends.pop(op_id, None)
 
 
 def _log_with_fields(level: int, message: str, **fields: Any) -> None:
@@ -471,6 +527,10 @@ def _queue_on_locked(speaker_name: str, schedule: Schedule, force: bool) -> dict
         return {'state': 'skipped', 'reason': schedule['source_error'], 'terminal': True,
                 'schedule_name': schedule['name']}
     previous = playback.last(speaker_name)
+    if (not force and previous and previous.get('operation_id')
+            and playback.schedule_owner(speaker_name, previous['operation_id'])):
+        return {'state': 'skipped', 'reason': 'speaker_owned', 'terminal': True,
+                'schedule_name': schedule['name']}
     collection_key = None
     if 'collection' in schedule:
         collection_key = hashlib.sha256(json.dumps({
@@ -484,42 +544,82 @@ def _queue_on_locked(speaker_name: str, schedule: Schedule, force: bool) -> dict
             if force or previous.get('schedule_name') == schedule['name']:
                 raise StationRequestConflict('Another playback request is still pending. Wait and check its outcome before playing this collection.')
     if not force and playback.has_radio(speaker_name, schedule.get('speaker_id')):
-        return previous
+        return {'state': 'skipped', 'reason': 'speaker_owned', 'terminal': True,
+                'schedule_name': schedule['name']}
     if previous and not previous['terminal'] and previous['schedule_name'] == schedule['name']:
         return previous
     if BACKGROUND_WORKER_POOL is None:
         return None
     op = playback.begin(speaker_name, schedule['name'], schedule.get('speaker_id'),
                         allow_radio_idle=bool(schedule.get('station_id') and not force))
+    op['outcome']['automatic_schedule'] = not force
     extra: list[Any] = [None, schedule['station_id'], True] if schedule.get('station_id') else ([schedule['favorite_id']] if schedule.get('favorite_id') else [])
     if 'collection' in schedule:
         op['outcome'].update(collection_session=bool(force), speaker_id=schedule.get('speaker_id'),
                              collection_request_key=collection_key)
         extra = [None, None, False, schedule['collection']]
+    accepted = dict(op['outcome'])
     if not submit_background_task(_execute_operation, playback.run_on, op, schedule.get('preset'),
                                   schedule['volume'], schedule.get('source'),
                                   schedule['fade_in_duration'], force, *extra):
         playback.finish(op, 'failed', 'worker_unavailable')
         return None
-    return dict(op['outcome'])
+    return accepted
 
 
-def queue_off(speaker_name: str, schedule: Schedule) -> dict[str, Any] | None:
+def _execute_scheduled_off(speaker_name: str, schedule: Schedule, operation_id: str,
+                           fade_duration: float) -> None:
+    op = playback.begin_schedule_off(speaker_name, operation_id, schedule)
+    if op is None:
+        retained = playback.schedule_owner(speaker_name, operation_id)
+        with _end_lock:
+            end = _scheduled_ends.get(operation_id)
+            if end is not None:
+                end.update(state='unknown' if retained else 'skipped',
+                           reason='shutdown_ownership_unconfirmed' if retained else 'schedule_no_longer_owner')
+        return
+    _execute_operation(playback.run_off, op, fade_duration)
+    with _end_lock:
+        end = _scheduled_ends.get(operation_id)
+        if end is not None:
+            end.update(state=op['outcome']['state'], reason=op['outcome']['reason'])
+
+
+def queue_off(speaker_name: str, schedule: Schedule, operation_id: str | None = None,
+              fade_duration: float | None = None) -> dict[str, Any] | None:
     with _queue_lock:
         if BACKGROUND_WORKER_POOL is None:
             return None
-        if schedule.get('station_id'):
-            op = playback.begin_radio_off(speaker_name, schedule['name'], schedule.get('speaker_id'), schedule['station_id'])
-            if op is None:
-                return {'state': 'skipped', 'reason': 'radio_schedule_no_longer_owner', 'terminal': True}
-        else:
-            op = playback.begin_nonradio_schedule_off(speaker_name, schedule['name'], schedule.get('speaker_id'))
-            if op is None:
-                return {'state': 'skipped', 'reason': 'radio_schedule_no_longer_owner', 'terminal': True}
-        if not submit_background_task(_execute_operation, playback.run_off, op, schedule['fade_out_duration']):
-            playback.finish(op, 'failed', 'worker_unavailable')
+        if operation_id is None:
+            return {'state': 'skipped', 'reason': 'schedule_no_owned_occurrence', 'terminal': True}
+        duration = schedule['fade_out_duration'] if fade_duration is None else fade_duration
+        if not submit_background_task(_execute_scheduled_off, speaker_name, schedule, operation_id, duration):
             return None
-        return dict(op['outcome'])
+        return {'state': 'accepted', 'reason': 'end_queued', 'terminal': False}
+
+
+def _reconcile_ends(now: float) -> None:
+    """Reserve at most one end worker per still-owned captured occurrence."""
+    with _end_lock:
+        for operation_id, end in _scheduled_ends.items():
+            if end['state'] != 'pending' or now < end['end']:
+                continue
+            speaker, schedule = end['speaker'], end['schedule']
+            if not playback.schedule_owner(speaker, operation_id):
+                latest = playback.last(speaker)
+                # A starting operation may still acquire its lease; do not adopt another.
+                if latest and latest.get('operation_id') == operation_id and not latest.get('terminal'):
+                    continue
+                end.update(state='skipped', reason='schedule_no_longer_owner')
+                continue
+            late = max(0.0, now - end['end'])
+            duration = max(0.0, schedule['fade_out_duration'] - late)
+            end['late_seconds'] = late
+            # Mark before submit: a worker may complete before submit returns.
+            end.update(state='dispatching', reason='end_queued')
+            accepted = queue_off(speaker, schedule, operation_id, duration)
+            if accepted is None:
+                end.update(state='pending', reason='worker_unavailable')
 
 
 def cancel_operation(speaker_name: str, reason: str = 'manual_override') -> None:
@@ -540,7 +640,7 @@ def get_schedule_runtime(speaker_name: str) -> list[dict[str, Any]]:
     now = time.time()
     result = []
     for schedule in get_current_config().get(speaker_name, []):
-        candidates = []
+        candidates: list[tuple[float, str]] = []
         if not schedule['paused']:
             today = datetime.fromtimestamp(now).date()
             for offset in range(8):
@@ -550,23 +650,45 @@ def get_schedule_runtime(speaker_name: str) -> list[dict[str, Any]]:
                 for kind, value in (('on', schedule['on_time']), ('off', schedule['off_time'])):
                     if not value:
                         continue
+                    event_day = day
+                    if (kind == 'off' and schedule['on_time'] and value < schedule['on_time']):
+                        event_day += timedelta(days=1)
                     hour, minute = map(int, value.split(':'))
-                    key = (day.isoformat(), speaker_name, schedule['name'], kind + ':' + value)
+                    key = (event_day.isoformat(), speaker_name, schedule['name'], kind + ':' + value)
                     with _occurrence_lock:
                         if key in _processed_occurrences:
                             continue
                     for is_dst in (0, 1):
-                        stamp = time.mktime((day.year, day.month, day.day, hour, minute, 0, 0, 0, is_dst))
+                        stamp = time.mktime((event_day.year, event_day.month, event_day.day, hour, minute, 0, 0, 0, is_dst))
                         local = time.localtime(stamp)
                         if (stamp > now and (local.tm_year, local.tm_mon, local.tm_mday,
                                              local.tm_hour, local.tm_min)
-                                == (day.year, day.month, day.day, hour, minute)):
-                            candidates.append(stamp)
-        next_run = datetime.fromtimestamp(min(candidates)).astimezone().isoformat() if candidates else None
+                                == (event_day.year, event_day.month, event_day.day, hour, minute)):
+                            candidates.append((stamp, kind))
+        next_candidate = min(candidates) if candidates else None
+        next_run = datetime.fromtimestamp(next_candidate[0]).astimezone().isoformat() if next_candidate else None
         last = get_last_outcome(speaker_name)
+        with _end_lock:
+            matching = [entry.copy() for entry in _scheduled_ends.values()
+                        if entry['speaker'] == speaker_name and entry['schedule']['name'] == schedule['name']]
+        captured = max(matching, key=lambda entry: entry['end']) if matching else None
+        off_stamp = captured['end'] if captured else (next_candidate[0] if next_candidate and next_candidate[1] == 'off' else None)
+        duration = captured['schedule']['fade_out_duration'] if captured else schedule['fade_out_duration']
+        outcome = last if last and last['schedule_name'] == schedule['name'] else None
+        off_only = not schedule['on_time'] and bool(schedule['off_time'])
+        end_state = captured['state'] if captured else ('skipped' if off_only else None)
         result.append({'schedule_name': schedule['name'], 'paused': schedule['paused'],
                        'next_run': next_run, 'timezone': os.getenv('TZ') or time.tzname[0],
-                       'last_outcome': last if last and last['schedule_name'] == schedule['name'] else None})
+                       'next_event': next_candidate[1] if next_candidate else None,
+                       'fade_out_start': datetime.fromtimestamp(off_stamp).astimezone().isoformat() if off_stamp is not None else None,
+                       'intended_shutdown': datetime.fromtimestamp(off_stamp + duration).astimezone().isoformat() if off_stamp is not None else None,
+                       'end_state': end_state, 'end_reason': captured['reason'] if captured else ('schedule_no_owned_occurrence' if off_only else None),
+                       'end_late_seconds': captured['late_seconds'] if captured else None,
+                       'ownership_released': bool(captured and end_state == 'skipped'),
+                       'startup_ownership_lost': _startup_ownership_lost,
+                       'fade_state': outcome.get('fade_state') if outcome else None,
+                       'shutdown_state': outcome.get('shutdown_state') if outcome else None,
+                       'last_outcome': outcome})
     return result
 
 
@@ -592,6 +714,17 @@ def submit_background_task(func: Any, *args: Any, **kwargs: Any) -> bool:
     return True
 
 
+def _next_loop_wait(now: float) -> float:
+    wait_seconds = float(SCHEDULER_LOOP_INTERVAL_SECONDS)
+    with _end_lock:
+        for entry in _scheduled_ends.values():
+            if entry['state'] == 'pending':
+                remaining = entry['end'] - now
+                if 0.0 < remaining < wait_seconds:
+                    wait_seconds = max(0.1, remaining)
+    return wait_seconds
+
+
 def run_scheduler_loop() -> None:
     global current_config
     current_config = load_config() or {}
@@ -599,66 +732,68 @@ def run_scheduler_loop() -> None:
     for speaker, schedules in current_config.items():
         if isinstance(schedules, list):
             logger.info("Loaded %s schedule(s) for '%s': %s", len(schedules), speaker, [s.get('name') for s in schedules])
-    last_processed_minute = None
+    # Do not replay a partially observed startup minute.
+    initial = time.localtime()
+    last_processed_minute = (time.strftime('%Y-%m-%d', initial), time.strftime('%H:%M', initial))
     processed_day = None
     
     while not _stop_event.is_set():
-        now = time.localtime()
-        current_time_str = time.strftime("%H:%M", now)
-        current_day = time.strftime("%A", now).lower()
-        
-        day_key = time.strftime('%Y-%m-%d', now)
-        if processed_day != day_key:
-            with _occurrence_lock:
-                _processed_occurrences.clear()
-            processed_day = day_key
-        wall_minute = (day_key, current_time_str)
-        if wall_minute != last_processed_minute:
-            last_processed_minute = wall_minute
-            
-            # Fast in-memory check instead of disk read
-            config = current_config
-            for speaker_name, schedules in config.items():
-                if not isinstance(schedules, list):
-                    continue
-                    
-                for schedule in schedules:
-                    if not isinstance(schedule, dict):
-                        continue
-                    if schedule.get("paused", False):
+        wait_seconds = float(SCHEDULER_LOOP_INTERVAL_SECONDS)
+        try:
+            now = time.localtime()
+            now_stamp = time.mktime(now)
+            current_time_str = time.strftime("%H:%M", now)
+            current_day = time.strftime("%A", now).lower()
+
+            day_key = time.strftime('%Y-%m-%d', now)
+            if processed_day != day_key:
+                with _occurrence_lock:
+                    _processed_occurrences.clear()
+                processed_day = day_key
+            wall_minute = (day_key, current_time_str)
+            if wall_minute != last_processed_minute:
+                last_processed_minute = wall_minute
+
+                # Fast in-memory check instead of disk read
+                config = current_config
+                for speaker_name, schedules in config.items():
+                    if not isinstance(schedules, list):
                         continue
 
-                    days = schedule.get("days")
-                    if days and current_day not in days:
-                        continue
-                        
-                    on_time = schedule.get("on_time")
-                    off_time = schedule.get("off_time")
-                    
-                    on_key = (day_key, speaker_name, schedule['name'], 'on:' + current_time_str)
-                    off_key = (day_key, speaker_name, schedule['name'], 'off:' + current_time_str)
-                    if current_time_str == on_time and on_key not in _processed_occurrences:
-                        with _occurrence_lock:
-                            _processed_occurrences.add(on_key)
-                        preset = schedule.get("preset", DEFAULT_PRESET)
-                        volume = schedule.get("volume", DEFAULT_VOLUME)
-                        source = schedule.get("source")
-                        fade_in_duration = schedule.get("fade_in_duration", DEFAULT_FADE_IN_DURATION_SECONDS)
-                        source_log = f"Source: {source}" if source else f"Preset: {preset}"
-                        logger.info("[%s] '%s' for '%s' ON event triggered (%s, target volume=%s, fade=%ss).", current_time_str, schedule.get('name'), speaker_name, source_log, volume, fade_in_duration)
-                        queue_on(speaker_name, schedule)
-                        
-                    if current_time_str == off_time and off_key not in _processed_occurrences:
-                        with _occurrence_lock:
-                            _processed_occurrences.add(off_key)
-                        fade_out_duration = schedule.get("fade_out_duration", DEFAULT_FADE_OUT_DURATION_SECONDS)
-                        logger.info("[%s] '%s' for '%s' OFF event triggered (fade=%ss).", current_time_str, schedule.get('name'), speaker_name, fade_out_duration)
-                        queue_off(speaker_name, schedule)
-                    
-        _stop_event.wait(SCHEDULER_LOOP_INTERVAL_SECONDS)
+                    for schedule in schedules:
+                        if not isinstance(schedule, dict):
+                            continue
+                        if schedule.get("paused", False):
+                            continue
+
+                        days = schedule.get("days")
+                        if days and current_day not in days:
+                            continue
+
+                        on_time = schedule.get("on_time")
+                        off_time = schedule.get("off_time")
+
+                        on_key = (day_key, speaker_name, schedule['name'], 'on:' + current_time_str)
+                        if current_time_str == on_time and on_time != off_time and on_key not in _processed_occurrences:
+                            with _occurrence_lock:
+                                _processed_occurrences.add(on_key)
+                            preset = schedule.get("preset", DEFAULT_PRESET)
+                            volume = schedule.get("volume", DEFAULT_VOLUME)
+                            source = schedule.get("source")
+                            fade_in_duration = schedule.get("fade_in_duration", DEFAULT_FADE_IN_DURATION_SECONDS)
+                            source_log = f"Source: {source}" if source else f"Preset: {preset}"
+                            logger.info("[%s] '%s' for '%s' ON event triggered (%s, target volume=%s, fade=%ss).", current_time_str, schedule.get('name'), speaker_name, source_log, volume, fade_in_duration)
+                            outcome = queue_on(speaker_name, schedule)
+                            _capture_end(speaker_name, schedule, outcome, now_stamp)
+            _reconcile_ends(now_stamp)
+            wait_seconds = _next_loop_wait(now_stamp)
+        except Exception:
+            logger.exception("Scheduler loop iteration failed.")
+
+        _stop_event.wait(wait_seconds)
 
 def start_daemon() -> None:
-    global _config_worker_thread, _scheduler_thread, BACKGROUND_WORKER_POOL
+    global _config_worker_thread, _scheduler_thread, BACKGROUND_WORKER_POOL, _startup_ownership_lost
 
     with _daemon_lock:
         if _config_worker_thread and _config_worker_thread.is_alive() and _scheduler_thread and _scheduler_thread.is_alive():
@@ -668,6 +803,7 @@ def start_daemon() -> None:
             BACKGROUND_WORKER_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="jobs-bg")
 
         _stop_event.clear()
+        _startup_ownership_lost = True
 
         if _config_worker_thread is None or not _config_worker_thread.is_alive():
             _config_worker_thread = threading.Thread(target=config_io_worker, daemon=True)
@@ -684,6 +820,8 @@ def shutdown_daemon(timeout: float = 3.0) -> None:
     with _daemon_lock:
         _stop_event.set()
         playback.reset()
+        with _end_lock:
+            _scheduled_ends.clear()
         config_queue.put(None)
 
         if _config_worker_thread is not None:
