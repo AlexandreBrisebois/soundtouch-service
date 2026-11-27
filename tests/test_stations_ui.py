@@ -467,3 +467,31 @@ const next=el('f-station').listeners.change(); ui.onViewChange('speaker');
 finish(ok({available:false,reason:'STALE'})); await next;
 assert.doesNotMatch(el('station-schedule-help').textContent,/STALE/);
 ''')
+
+
+def test_listening_volume_slider_syncs_and_displays_current_and_target():
+    html = (ROOT / 'app/templates/index.html').read_text()
+    assert 'id="stations-volume-slider"' in html
+    assert 'id="stations-volume-current"' in html
+    assert 'id="stations-volume-target"' in html
+    checks('''
+response=async()=>ok({stations:[station]});await ui.open();
+await clickAction('Play…');
+assert.equal(el('stations-volume-current').textContent,'Current: 18%');
+assert.equal(el('stations-volume-target').textContent,'Target: 18%');
+assert.equal(el('stations-volume-slider').value,'18');
+assert.equal(el('stations-confirm').disabled,false);
+
+el('stations-volume-slider').value='32';
+el('stations-volume-slider').listeners.input();
+assert.equal(el('stations-volume').value,'32');
+assert.equal(el('stations-volume-current').textContent,'Current: 18%');
+assert.equal(el('stations-volume-target').textContent,'Target: 32%');
+assert.equal(el('stations-confirm').disabled,false);
+
+capabilities=async()=>ok({available:true,speaker_id:'ABC',volume:null});
+await clickAction('Play…');
+assert.equal(el('stations-volume-current').textContent,'Current: unavailable');
+assert.equal(el('stations-volume-target').textContent,'Target: —');
+assert.equal(el('stations-confirm').disabled,true);
+''')

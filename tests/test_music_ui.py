@@ -231,3 +231,56 @@ def test_home_cleanup_preserves_speaker_settings_and_global_music_routes():
       assert.equal(element('dock-speakers')['aria-current'],'page');
       assert.equal(calls.every(call=>call.method==='GET'),true);
     """, include_modules=True)
+
+
+def test_zero_nas_onboarding_and_empty_discovery_checklist():
+    check('music', r"""
+      respond=async(path,opts)=>{
+        if(path==='/api/music-libraries') return ok({libraries:[],speakers:devices});
+        if(path==='/api/music-libraries/discover') return ok({libraries:[],discovered:[],speakers:devices});
+        return ok({});
+      };
+      await ui.open();
+      assert.equal(calls.every(c=>!c.options?.method || c.options.method==='GET'), true);
+      const card=el('music-library-list').children[0];
+      assert.equal(card.children[0].textContent, 'Connect your NAS music library');
+      const findBtn=card.children.find(c=>c.tagName==='button');
+      assert.equal(findBtn.textContent, 'Find my NAS');
+      await findBtn.listeners.click();
+      assert.equal(el('music-discovery').hidden, false);
+      assert.equal(el('music-discovery-help').hidden, false);
+    """)
+
+
+def test_nas_breadcrumbs_filter_counts_and_volume_slider_sync():
+    check('music', r"""
+      const jazz={...folder,id:'jazz',name:'Jazz'};
+      const rock={...folder,id:'rock',name:'Rock'};
+      respond=async(path,opts)=>{
+        if(path==='/api/music-libraries') return ok({libraries:[lib],speakers:devices});
+        const data=JSON.parse(opts.body);
+        if(!data.container_id) return ok({speaker:'Living Room',items:[jazz,rock],total:10,next_start:3});
+        if(data.container_id==='jazz') return ok({speaker:'Living Room',items:[{...folder,id:'sub',name:'Miles Davis'}],total:1,next_start:null});
+        return ok({speaker:'Living Room',items:[{id:'t1',type:'track',name:'So What'}],total:1,next_start:null});
+      };
+      await ui.open();
+      await el('music-library-list').children[0].children.find(e=>e.textContent==='Browse').listeners.click();
+      assert.equal(el('music-count').textContent, 'Showing 2 of 10 items');
+      assert.equal(el('music-load-all').hidden, false);
+      assert.equal(el('music-load-all').textContent, 'Load all remaining (8)');
+      el('music-filter').value='jazz';
+      el('music-filter').listeners.input({target:el('music-filter')});
+      assert.equal(el('music-items').children.length, 1);
+      assert.equal(el('music-count').textContent, 'Showing 1 of 2 loaded items');
+      el('music-body').scrollTop=140;
+      await ui.inspect(jazz);
+      await ui.inspect({id:'sub',name:'Miles Davis',is_dir:true,is_collection:true,playable:true,presetable:true});
+      assert.equal(ui.state().frames.length, 3);
+      assert.equal(el('music-track-hint').hidden, false);
+      ui.jumpToBreadcrumb(0);
+      assert.equal(ui.state().frames.length, 1);
+      assert.equal(el('music-body').scrollTop, 140);
+      el('music-volume-slider').listeners.input({target:{value:'25'}});
+      assert.equal(el('music-volume').value, '25');
+      assert.equal(el('music-volume-slider').value, '25');
+    """)

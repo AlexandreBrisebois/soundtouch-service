@@ -10,6 +10,7 @@ from app.api.collections import collections_bp
 from app.api.music_libraries import music_libraries_bp
 from app.api.station_drafts import station_drafts_bp
 from app.core import discovery, speaker_cache, music_libraries
+from app.core.version import get_version_info
 from app.scheduler import jobs
 
 
@@ -32,14 +33,24 @@ def _register_shutdown_once() -> None:
         _shutdown_registered = True
 
 
+class _EventFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        base = super().format(record)
+        fields = getattr(record, "event_fields", None)
+        if isinstance(fields, dict) and fields:
+            extra = " ".join(f"{k}={v}" for k, v in fields.items())
+            return f"{base} | {extra}"
+        return base
+
+
 def configure_logging():
     root_logger = logging.getLogger()
     if root_logger.handlers:
         return
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s"
-    )
+    handler = logging.StreamHandler()
+    handler.setFormatter(_EventFormatter("%(asctime)s %(levelname)s [%(name)s] %(message)s"))
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.INFO)
 
 def create_app():
     configure_logging()
@@ -56,7 +67,7 @@ def create_app():
         "info": {
             "title": "SoundTouch Service API",
             "description": "API for discovering, controlling, and scheduling SoundTouch speakers.",
-            "version": "1.0.0"
+            "version": get_version_info()["version"]
         }
     })
     

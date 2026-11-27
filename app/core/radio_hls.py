@@ -171,6 +171,8 @@ class Fetcher:
                     result.extend(chunk)
                     if len(result) > limit:
                         raise UpstreamError('hls_response_too_large')
+            except UpstreamError:
+                raise
             except (OSError, http.client.HTTPException, ValueError):
                 raise UpstreamError('hls_fetch_failed') from None
             finally:

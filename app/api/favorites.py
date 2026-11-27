@@ -148,6 +148,8 @@ def listening_options(speaker_name: str, station_id: str) -> Any:
         raise favorites.FavoriteError('Complete the station draft Test and Stop before using Radio actions.')
     found = favorites.device(speaker_name)
     ready = radio_relay.readiness(item['url'], found['ip'])
+    if ready['available']:
+        ready = {**ready, 'requires_idle': False}
     volume = status.get_volume(found['ip']) if ready['available'] else None
     if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 100:
         volume = None

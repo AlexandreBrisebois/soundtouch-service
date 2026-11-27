@@ -1,6 +1,7 @@
 """Scheduled radio through Wisp's volume-gated per-speaker MP3 relay."""
 import time
 from typing import Any
+import xml.etree.ElementTree as ET
 
 from app.core import control, direct_radio, favorites, playback, radio_relay, radio_upstream
 
@@ -104,22 +105,35 @@ def _automatic_idle(op: playback.Operation) -> None:
         raise direct_radio.TestError('radio_owned_idle_changed')
 
 
+def _preflight_state(op: playback.Operation, *, require_idle: bool) -> bytes:
+    if require_idle:
+        return direct_radio._idle(op)
+    value = direct_radio._playing(op)
+    source, state = value.get('source'), direct_radio._text(value, 'playStatus')
+    content = value.find('ContentItem')
+    return repr((source, state, ET.tostring(content) if content is not None else b'')).encode()
+
+
 def run_on(op: playback.Operation, station_id: str, saved_url: str,
            volume: int, fade_duration: float, force: bool) -> None:
     session = None
     succeeded = False
     preempted = False
+    require_idle = not (force and op['outcome'].get('listening_session') is True)
     try:
         op['deadline'] = time.monotonic() + 60
-        op['outcome']['target_volume'] = volume
-        op['outcome']['fade_in_duration'] = fade_duration
-        op['outcome']['physical_stop_may_be_needed'] = False
+        playback.update_outcome(
+            op,
+            target_volume=volume,
+            fade_in_duration=fade_duration,
+            physical_stop_may_be_needed=False,
+        )
         base = radio_relay.base_url(favorites.radio_base())
         # The normal automatic preflight already requires Standby. Repeat after
         # upstream preparation, immediately before the source-changing command.
         if not force:
             _automatic_idle(op)
-        initial = direct_radio._idle(op)
+        initial = _preflight_state(op, require_idle=require_idle)
         initial_volume = direct_radio._volume(op)
         direct_radio._ungrouped(op)
         direct_radio._capabilities(op)
@@ -129,7 +143,7 @@ def run_on(op: playback.Operation, station_id: str, saved_url: str,
         _owner(op, session)
         def select(_ip: str) -> bool:
             direct_radio._ungrouped(op)
-            if direct_radio._idle(op) != initial or direct_radio._volume(op) != initial_volume:
+            if _preflight_state(op, require_idle=require_idle) != initial or direct_radio._volume(op) != initial_volume:
                 raise direct_radio.TestError('radio_preflight_changed')
             if not force:
                 _automatic_idle(op)
@@ -149,7 +163,7 @@ def run_on(op: playback.Operation, station_id: str, saved_url: str,
         _guard(op, session, 0)
         if not radio_relay.release(session, op['outcome']['operation_id']):
             raise direct_radio.TestError('radio_gate_not_released')
-        op['outcome']['physical_stop_may_be_needed'] = True
+        playback.update_outcome(op, physical_stop_may_be_needed=True)
         while True:
             observed = _guard(op, session, 0)
             if observed['bose_state'] == 'PLAY_STATE':
@@ -157,6 +171,7 @@ def run_on(op: playback.Operation, station_id: str, saved_url: str,
             if not playback.wait(op, .25):
                 return
         playback.confirm_schedule_owner(op)
+        curve = str(op['outcome'].get('fade_curve') or 'linear')
         duration = min(playback.MAX_FADE_SECONDS, max(0.0, fade_duration))
         op['deadline'] = time.monotonic() + duration + 120.0
         started = time.monotonic()
@@ -167,14 +182,14 @@ def run_on(op: playback.Operation, station_id: str, saved_url: str,
                     preempted = True
                     return
                 _, due = playback._next_fade_target(
-                    0, volume, current_volume, time.monotonic() - started, duration)
+                    0, volume, current_volume, time.monotonic() - started, duration, curve=curve)
                 if not playback.wait(op, max(0.0, started + due - time.monotonic())):
                     return
                 if op['preempt_fade_up'] or not playback.current(op):
                     preempted = True
                     return
                 target, _ = playback._next_fade_target(
-                    0, volume, current_volume, time.monotonic() - started, duration)
+                    0, volume, current_volume, time.monotonic() - started, duration, curve=curve)
                 _volume(op, session, current_volume, target)
                 if op['preempt_fade_up'] or not playback.current(op):
                     preempted = True
@@ -211,32 +226,38 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
             *, power_off: bool = False) -> None:
     op['mode'] = 'relay_stop'
     scheduled = bool(power_off or op['outcome'].get('scheduled_shutdown'))
-    op['outcome']['fade_state'] = 'pending'
-    op['outcome']['shutdown_state'] = 'pending' if scheduled else 'skipped'
+    playback.update_outcome(
+        op,
+        fade_state='pending',
+        shutdown_state='pending' if scheduled else 'skipped',
+    )
     try:
         observed = _guard(op, session)
         volume = observed['volume']
+        curve = str(op['outcome'].get('fade_curve') or 'linear')
         duration = min(playback.MAX_FADE_SECONDS, max(0.0, fade_duration))
         op['deadline'] = time.monotonic() + duration + 120.0
         started = time.monotonic()
         current_volume = volume
         if duration > 0 and volume > 0:
-            op['outcome']['fade_state'] = 'starting'
+            playback.update_outcome(op, fade_state='starting')
             while current_volume > 0:
                 _, due = playback._next_fade_target(
-                    volume, 0, current_volume, time.monotonic() - started, duration)
+                    volume, 0, current_volume, time.monotonic() - started, duration, curve=curve)
                 if not playback.wait(op, max(0.0, started + due - time.monotonic())):
-                    op['outcome']['fade_state'] = 'canceled'
-                    if scheduled:
-                        op['outcome']['shutdown_state'] = 'canceled'
+                    playback.update_outcome(
+                        op,
+                        fade_state='canceled',
+                        **({'shutdown_state': 'canceled'} if scheduled else {}),
+                    )
                     return
                 target, _ = playback._next_fade_target(
-                    volume, 0, current_volume, time.monotonic() - started, duration)
+                    volume, 0, current_volume, time.monotonic() - started, duration, curve=curve)
                 _volume(op, session, current_volume, target)
                 current_volume = target
-            op['outcome']['fade_state'] = 'completed'
+            playback.update_outcome(op, fade_state='completed')
         else:
-            op['outcome']['fade_state'] = 'skipped'
+            playback.update_outcome(op, fade_state='skipped')
             if volume > 0:
                 _volume(op, session, volume, 0)
         def stop(_ip: str) -> bool:
@@ -253,8 +274,9 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
             after = direct_radio._snapshot(op)
             _post_stop_owner(op)
             already_standby = after['source'] == 'STANDBY' and after['volume'] == 0
-            inactive = (after['source'] == 'INVALID_SOURCE' and after['bose_state'] == ''
-                        and after['state'] == 'PAUSED_PLAYBACK'
+            inactive = (after['source'] == 'INVALID_SOURCE'
+                        and after['bose_state'] in ('', 'UNKNOWN')
+                        and after['state'] in ('PAUSED_PLAYBACK', 'STOPPED', 'NO_MEDIA_PRESENT')
                         and after['volume'] == 0 and after['transport_status'] == 'OK')
             stopped = (after['uri'] == session['url'] and after['source'] == 'UPNP'
                        and after['state'] == 'STOPPED' and after['bose_state'] == 'STOP_STATE'
@@ -270,7 +292,7 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
                 break
         if not playback.current(op):
             if scheduled:
-                op['outcome']['shutdown_state'] = 'canceled'
+                playback.update_outcome(op, shutdown_state='canceled')
             return
         if not (already_standby or inactive or stopped):
             raise direct_radio.TestError('radio_stop_readback_unknown')
@@ -285,7 +307,8 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
                     and data.get('status', '').upper() == 'STANDBY'
                     and data.get('source_type') == 'STANDBY'
                     and isinstance(observed_at, (int, float)) and not isinstance(observed_at, bool)):
-                op['outcome'].update(
+                playback.update_outcome(
+                    op,
                     relay_active=False, physical_stop_may_be_needed=False,
                     shutdown_state='completed' if scheduled else 'skipped')
                 radio_relay.close(session, 'completed')
@@ -294,7 +317,7 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
             raise direct_radio.TestError('standby_not_verified')
 
         if power_off:
-            op['outcome']['shutdown_state'] = 'starting'
+            playback.update_outcome(op, shutdown_state='starting')
             became_standby = False
             # Keep the exact relay lease until POWER is reserved. Only the
             # identity-checked post-Stop tuple established above permits it.
@@ -306,8 +329,8 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
                     became_standby = True
                     return True
                 same_inactive = (inactive and fresh['source'] == 'INVALID_SOURCE'
-                                 and fresh['bose_state'] == ''
-                                 and fresh['state'] == 'PAUSED_PLAYBACK')
+                                 and fresh['bose_state'] in ('', 'UNKNOWN')
+                                 and fresh['state'] in ('PAUSED_PLAYBACK', 'STOPPED', 'NO_MEDIA_PRESENT'))
                 same_stopped = (stopped and fresh['uri'] == session['url']
                                 and fresh['source'] == 'UPNP'
                                 and fresh['state'] == 'STOPPED'
@@ -329,8 +352,10 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
                         and data.get('status', '').upper() == 'STANDBY'
                         and data.get('source_type') == 'STANDBY'
                         and isinstance(observed_at, (int, float)) and not isinstance(observed_at, bool)):
-                    op['outcome'].update(relay_active=False, physical_stop_may_be_needed=False,
-                                         shutdown_state='completed')
+                    playback.update_outcome(
+                        op,
+                        relay_active=False, physical_stop_may_be_needed=False,
+                        shutdown_state='completed')
                     radio_relay.close(session, 'completed')
                     playback.finish(op, 'completed', 'speaker_reported_standby', observed_at)
                     return
@@ -340,21 +365,23 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
                 if remaining <= 0 or not playback.wait(op, min(0.25, remaining)):
                     break
             if not playback.current(op):
-                op['outcome']['shutdown_state'] = 'canceled'
+                playback.update_outcome(op, shutdown_state='canceled')
                 return
-            op['outcome']['shutdown_state'] = 'unknown'
+            playback.update_outcome(op, shutdown_state='unknown')
             raise direct_radio.TestError('standby_not_verified')
-        op['outcome']['relay_active'] = False
-        op['outcome']['physical_stop_may_be_needed'] = False
+        playback.update_outcome(op, relay_active=False, physical_stop_may_be_needed=False)
         radio_relay.close(session, 'completed')
         playback.finish(op, 'completed', 'radio_stop_acknowledged_source_inactive' if inactive
                         else 'radio_stopped_verified')
         playback.record_radio_idle(op, after or {})
     except Exception as error:
+        updates: dict[str, Any] = {}
         if op['outcome'].get('fade_state') == 'starting':
-            op['outcome']['fade_state'] = 'unknown'
+            updates['fade_state'] = 'unknown'
         if scheduled and op['outcome'].get('shutdown_state') in {'pending', 'starting'}:
-            op['outcome']['shutdown_state'] = 'unknown'
+            updates['shutdown_state'] = 'unknown'
+        if updates:
+            playback.update_outcome(op, **updates)
         reason = str(error) if isinstance(error, direct_radio.TestError) else 'radio_relay_stop_unavailable'
         playback.finish(op, 'unknown', reason)
     finally:
@@ -406,7 +433,29 @@ def run_recovery(op: playback.Operation, generation: str) -> None:
             return control.set_volume(direct_radio._address(op), target,
                                       timeout=playback._budget(op, 2))
         direct_radio._write(op, write)
-        require_owned(url, target)
+        deadline = min(op['deadline'], time.monotonic() + 5.0)
+        previous = before
+        target_seen = False
+        while playback.current(op) and time.monotonic() < deadline:
+            current_grant()
+            observed = direct_radio._snapshot(op, allow_unstable_volume=True)
+            if not direct_radio._owned(observed, url):
+                raise direct_radio.TestError('radio_recovery_evidence_changed')
+            actual, reported_target = observed['volume'], observed['target_volume']
+            if not min(previous, target) <= actual <= max(previous, target):
+                raise direct_radio.TestError('radio_recovery_evidence_changed')
+            if reported_target == target:
+                target_seen = True
+            elif target_seen or not (actual == before and reported_target == before):
+                raise direct_radio.TestError('radio_recovery_evidence_changed')
+            if actual == target and reported_target == target:
+                require_owned(url, target)
+                return
+            previous = actual
+            op['changed'].wait(min(.25, max(0.0, deadline - time.monotonic())))
+            op['changed'].clear()
+        current_grant()
+        raise direct_radio.TestError('volume_not_confirmed')
 
     try:
         op['deadline'] = grant['expires_at']

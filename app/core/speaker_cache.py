@@ -15,6 +15,7 @@ from app.core.constants import (
     WEBSOCKET_PING_TIMEOUT_SECONDS,
 )
 from app.core import status
+from app.core.http_client import MAX_XML_RESPONSE_BYTES
 
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ def get_speaker_state(
 
 def update_cache(name: str, data: dict[str, Any]) -> None:
     """Update independent playback/volume observations, never refreshing one with the other."""
+    if data.get("status") == "OFFLINE":
+        return
     with _state_lock:
         current = _speaker_state.setdefault(name, {})
         now = time.time()
@@ -136,7 +139,13 @@ def _on_message(
         if not _is_current_listener(speaker_name, stop_event, ws):
             return
     try:
-        root = ET.fromstring(message)
+        encoded = message.encode("utf-8")
+        if len(encoded) > MAX_XML_RESPONSE_BYTES:
+            raise ValueError("Speaker WebSocket message too large")
+        upper = encoded.replace(b"\x00", b"").upper()
+        if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
+            raise ValueError("Unexpected XML declaration")
+        root = ET.fromstring(encoded)
         for update in root:
             if update.tag == "nowPlayingUpdated":
                 now_playing = update.find("nowPlaying")

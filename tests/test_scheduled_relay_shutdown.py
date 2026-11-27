@@ -255,3 +255,71 @@ def test_positive_relay_fade_out_coalesces_under_lag_and_powers_off(device, radi
     assert off['outcome']['state'] == 'completed'
     assert off['outcome']['fade_state'] == 'completed'
     assert off['outcome']['shutdown_state'] == 'completed'
+
+
+def test_scheduled_relay_post_stop_unknown_inactive_variant_powers_off(device, radio, monkeypatch):
+    start()
+    session = relay.for_device('A')
+    original_soap = relay_playback.direct_radio._soap
+    calls = []
+
+    def soap(ip, action, timeout, **kwargs):
+        result = original_soap(ip, action, timeout, **kwargs)
+        if action == 'Stop':
+            device[0](ip).update(source='INVALID_SOURCE', bose='UNKNOWN', state='STOPPED', uri='')
+        return result
+
+    def power(ip, **kw):
+        calls.append(ip)
+        device[0](ip).update(source='STANDBY', bose='', state='STOPPED')
+        return True
+
+    monkeypatch.setattr(relay_playback.direct_radio, '_soap', soap)
+    monkeypatch.setattr(playback.control, 'power_action', power)
+    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    assert off is not None
+    relay_playback.run_off(off, session, 0, power_off=True)
+    assert calls == ['A']
+    assert off['outcome']['state'] == 'completed'
+    assert off['outcome']['shutdown_state'] == 'completed'
+
+
+def test_relay_recovery_tolerates_delayed_volume_convergence(device, radio, monkeypatch):
+    from app.scheduler import jobs
+    op = start(volume=2)
+    op['outcome']['automatic_schedule'] = True
+    playback.confirm_schedule_owner(op)
+    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', object())
+    monkeypatch.setattr(jobs, 'submit_background_task', lambda *a: True)
+    relay.close(relay.for_device('A'), 'radio_client_disconnected')
+    generation = op['recovery']['generation']
+
+    reads = {'count': 0}
+    original_set_volume = relay_playback.control.set_volume
+
+    def lagged_set_volume(ip, value, **kwargs):
+        if value == 2:
+            device[1].append((ip, 'volume', value))
+            device[0](ip).update(volume=1, target=2)
+            return True
+        return original_set_volume(ip, value, **kwargs)
+
+    original_snapshot = relay_playback.direct_radio._snapshot
+
+    def lagged_snapshot(operation, *, allow_unstable_volume=False):
+        snap = original_snapshot(operation, allow_unstable_volume=allow_unstable_volume)
+        if allow_unstable_volume and snap['volume'] == 1 and snap['target_volume'] == 2:
+            reads['count'] += 1
+            if reads['count'] >= 2:
+                device[0]('A').update(volume=2, target=2)
+                snap['volume'] = 2
+        return snap
+
+    monkeypatch.setattr(relay_playback.control, 'set_volume', lagged_set_volume)
+    monkeypatch.setattr(relay_playback.direct_radio, '_snapshot', lagged_snapshot)
+    monkeypatch.setattr(op['changed'], 'wait', lambda delay: device[2].__setitem__(0, device[2][0] + delay))
+
+    relay_playback.run_recovery(op, generation)
+    assert op['outcome']['state'] == 'playing'
+    assert op['outcome']['recovery_state'] == 'recovered'
+    assert reads['count'] >= 2

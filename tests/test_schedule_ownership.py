@@ -546,3 +546,38 @@ def test_next_loop_wait_wakes_promptly_for_pending_end(monkeypatch):
     assert jobs._next_loop_wait(100.0) == pytest.approx(3.5)
     assert jobs._next_loop_wait(90.0) == float(jobs.SCHEDULER_LOOP_INTERVAL_SECONDS)
     assert jobs._next_loop_wait(103.49) == pytest.approx(0.1)
+
+
+def test_folder_preset_schedule_allows_track_advancement_before_shutdown(lifecycle, monkeypatch):
+    from app.core import library
+    clock, state, volume, calls, run_all = lifecycle
+    folder_identity = {'source': 'STORED_MUSIC', 'sourceAccount': 'nas/0', 'location': 'folder:1', 'type': 'dir'}
+    child_identity = {'source': 'STORED_MUSIC', 'sourceAccount': 'nas/0', 'location': 'track:42', 'type': 'track'}
+    monkeypatch.setattr(playback.status, 'get_preset_identity', lambda *a, **k: dict(folder_identity))
+    monkeypatch.setattr(playback.control, 'play_preset', lambda ip, n=1, **kw: state.update(
+        status='Playing', source_type='STORED_MUSIC', content_identity=dict(folder_identity)) or True)
+    monkeypatch.setattr(library, 'navigate', lambda ip, src, container, start: {
+        'items': [{'source': 'STORED_MUSIC', 'sourceAccount': 'nas/0', 'location': 'track:42'}],
+        'next_start': None,
+    })
+
+    schedule = {
+        'name': 'Morning', 'days': ['monday'], 'on_time': '07:00', 'off_time': '07:30',
+        'preset': 1, 'source': None, 'volume': 4, 'fade_in_duration': 0.0, 'fade_out_duration': 0.0, 'paused': False,
+    }
+    outcome = jobs.queue_on('Room', schedule)
+    assert outcome is not None
+    jobs._capture_end('Room', schedule, outcome, 1000.0)
+    run_all()
+    assert playback.last('Room')['state'] == 'playing'
+
+    # Speaker advances to a child track inside the scheduled folder before off_time.
+    state['content_identity'] = dict(child_identity)
+    end_time = jobs._scheduled_ends[outcome['operation_id']]['end']
+    clock[0] = end_time
+    jobs._reconcile_ends(end_time)
+    run_all()
+    final = playback.last('Room')
+    assert final['state'] == 'completed'
+    assert final['shutdown_state'] == 'completed'
+    assert ('power', 1) in calls

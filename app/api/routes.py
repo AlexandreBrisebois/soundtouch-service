@@ -1,8 +1,10 @@
-import re
 import copy
+from datetime import datetime, timezone
 import logging
 import math
+import re
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 from flask import Blueprint, jsonify, request, render_template, current_app, send_from_directory, make_response
 from app.core.constants import (
   DEFAULT_FADE_IN_DURATION_SECONDS,
@@ -10,11 +12,24 @@ from app.core.constants import (
   DEFAULT_PRESET,
   DEFAULT_VOLUME,
 )
-from app.core import discovery, status, control, speaker_cache, favorites
+from app.core import control, discovery, favorites, speaker_cache, status, zones
+from app.core.version import get_version_info
 from app.core.models import ConfigMutation, Schedule, SchedulePayload
 from app.scheduler import jobs
 
 api_bp = Blueprint('api', __name__)
+
+
+@api_bp.before_request
+def _reject_cross_site_mutations() -> tuple[Any, int] | None:
+  if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+    return None
+  origin = request.headers.get("Origin")
+  if request.headers.get("Sec-Fetch-Site") == "cross-site" or (
+      origin and urlsplit(origin).netloc != request.host
+  ):
+    return jsonify({"error": "Cross-site requests are not allowed. Open Wisp directly."}), 403
+  return None
 VALID_DAYS = {
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
 }
@@ -77,6 +92,10 @@ def _to_schedule(payload: Mapping[str, Any]) -> Schedule:
     schedule["review_reason"] = payload["review_reason"]
   if "review_token" in payload:
     schedule["review_token"] = payload["review_token"]
+  if payload.get("fade_curve") == "gentle":
+    schedule["fade_curve"] = "gentle"
+  if payload.get("shuffle") is True:
+    schedule["shuffle"] = True
   if not payload.get("station_id") and "collection" not in payload:
     schedule["preset"] = payload.get("preset")
     schedule["source"] = payload.get("source")
@@ -279,6 +298,19 @@ def _validate_schedule_payload(data: Any) -> tuple[SchedulePayload | None, dict[
   else:
     normalized["paused"] = paused
 
+  if "fade_curve" in data and data["fade_curve"] not in (None, ""):
+    curve = data["fade_curve"]
+    if curve not in ("linear", "gentle"):
+      errors["fade_curve"] = "'fade_curve' must be 'linear' or 'gentle'."
+    elif curve == "gentle":
+      normalized["fade_curve"] = "gentle"
+
+  if "shuffle" in data and data["shuffle"] is not None:
+    if not isinstance(data["shuffle"], bool):
+      errors["shuffle"] = "'shuffle' must be a boolean."
+    elif data["shuffle"]:
+      normalized["shuffle"] = True
+
   if errors:
     return None, errors
   return normalized, None
@@ -380,7 +412,10 @@ def api_add_schedule(speaker_name: str) -> tuple[Any, int]:
     config = jobs.get_current_config()
     originals = [item for item in config.get(origin_speaker, []) if item.get("name") == previous_name]
     existing = originals[0] if len(originals) == 1 else None
-    origin_revision = jobs.schedule_revision(existing) if existing is not None and "collection" in existing else None
+    try:
+      origin_revision = jobs.schedule_revision(existing) if existing is not None and "collection" in existing else None
+    except ValueError as exc:
+      return jsonify(error=str(exc)), 409
     if moving:
       if not normalized.get("previous_name") or existing is None:
         return jsonify(error="The original routine was not found uniquely. Refresh and edit it again."), 409
@@ -397,7 +432,10 @@ def api_add_schedule(speaker_name: str) -> tuple[Any, int]:
                          or data.get("source") not in (None, ""))
       if not explicit_target:
         return jsonify(error="Choose and verify the target music before moving this routine."), 400
-      origin_revision = jobs.schedule_revision(existing)
+      try:
+        origin_revision = jobs.schedule_revision(existing)
+      except ValueError as exc:
+        return jsonify(error=str(exc)), 409
     # Preserve durable collection intent in old-client edits; source replacement is explicit.
     if existing and "collection" in existing and isinstance(data, dict) and "collection" not in data:
       if data.get("replace_source") is not True and not ("collection" in data and data["collection"] is None):
@@ -671,7 +709,10 @@ def api_trigger_schedule(speaker_name: str, schedule_name: str) -> tuple[Any, in
     if target is None:
         return jsonify({"error": f"Schedule '{schedule_name}' not found for speaker '{speaker_name}'"}), 404
 
-    operation = jobs.queue_on(speaker_name, target, force=True)
+    try:
+      operation = jobs.queue_on(speaker_name, target, force=True)
+    except jobs.StationRequestConflict as exc:
+      return jsonify({"error": str(exc)}), 409
     if operation is None:
       return jsonify({"error": "Playback worker unavailable. No run was accepted."}), 503
     _log_with_fields(logging.INFO, "Manual trigger queued.", speaker=speaker_name, schedule=schedule_name)
@@ -871,4 +912,215 @@ def api_volume(speaker_name: str) -> tuple[Any, int]:
     if not jobs.manual_control(speaker_name, lambda current_ip: control.set_volume(current_ip, vol)):
         return _command_unconfirmed()
     return jsonify({"message": f"Sent volume {vol}% command to {speaker_name}"})
+
+
+@api_bp.route("/api/version", methods=["GET"])
+def api_version() -> tuple[Any, int]:
+    """
+    Get Deployed Version
+    Returns the running Wisp release version and commit metadata.
+    ---
+    responses:
+      200:
+        description: Version metadata retrieved.
+    """
+    return jsonify(get_version_info()), 200
+
+
+@api_bp.route("/api/<speaker_name>/transport", methods=["POST"])
+def api_transport(speaker_name: str) -> tuple[Any, int]:
+    """Send transport control key (play_pause, next, prev, mute, stop) to a speaker."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+      return jsonify({"error": "Expected a JSON object."}), 400
+    action = str(data.get("action") or "").strip().lower()
+    handlers = {
+      "play_pause": control.play_pause_action,
+      "next": control.next_track_action,
+      "prev": control.prev_track_action,
+      "mute": control.mute_action,
+      "stop": control.stop_action,
+    }
+    handler = handlers.get(action)
+    if handler is None:
+      return jsonify({"error": "Unsupported transport action."}), 400
+    ip = discovery.get_device_ip(speaker_name)
+    if not ip:
+      jobs.cancel_operation(speaker_name)
+      return jsonify({"error": "Speaker not found"}), 404
+    if action == "stop":
+      jobs.cancel_sleep_timer(speaker_name)
+    if not jobs.manual_control(speaker_name, handler):
+      return _command_unconfirmed()
+    return jsonify({"message": f"Sent {action} command to {speaker_name}."}), 200
+
+
+@api_bp.route("/api/<speaker_name>/audio-mode", methods=["GET"])
+def api_get_audio_mode(speaker_name: str) -> tuple[Any, int]:
+    """Read supported and current DSP audio mode for a speaker."""
+    ip = discovery.get_device_ip(speaker_name)
+    if not ip:
+      return jsonify({"error": "Speaker not found"}), 404
+    dsp = control.get_audio_dsp(ip)
+    if dsp is None:
+      return jsonify({"speaker": speaker_name, "supported": False, "audiomode": None, "supported_modes": []}), 200
+    return jsonify({"speaker": speaker_name, "supported": True, **dsp}), 200
+
+
+@api_bp.route("/api/<speaker_name>/audio-mode", methods=["POST"])
+def api_set_audio_mode(speaker_name: str) -> tuple[Any, int]:
+    """Set Bose DSP audio mode (Normal, Dialog, Night) for a speaker."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+      return jsonify({"error": "Expected a JSON object."}), 400
+    mode = str(data.get("mode") or "").strip().upper()
+    if mode not in control.VALID_AUDIO_MODES:
+      return jsonify({"error": "Audio mode must be AUDIO_MODE_NORMAL, AUDIO_MODE_DIALOG, or AUDIO_MODE_NIGHT."}), 400
+    ip = discovery.get_device_ip(speaker_name)
+    if not ip:
+      jobs.cancel_operation(speaker_name)
+      return jsonify({"error": "Speaker not found"}), 404
+    if not jobs.manual_control(speaker_name, lambda current_ip: control.set_audio_mode(current_ip, mode)):
+      return _command_unconfirmed()
+    return jsonify({"speaker": speaker_name, "audiomode": mode}), 200
+
+
+@api_bp.route("/api/<speaker_name>/sleep-timer", methods=["GET"])
+def api_get_sleep_timer(speaker_name: str) -> tuple[Any, int]:
+    """Get active bedtime sleep timer for a speaker."""
+    return jsonify(jobs.get_sleep_timer(speaker_name)), 200
+
+
+@api_bp.route("/api/<speaker_name>/sleep-timer", methods=["POST"])
+def api_set_sleep_timer(speaker_name: str) -> tuple[Any, int]:
+    """Start or replace a bedtime sleep timer with gentle fade-out."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+      return jsonify({"error": "Expected a JSON object."}), 400
+    errors: dict[str, str] = {}
+    minutes = _coerce_int(data.get("minutes"), "minutes", errors, minimum=1, maximum=480)
+    fade_out_seconds = _coerce_int(
+      data.get("fade_out_seconds", 120), "fade_out_seconds", errors, minimum=0, maximum=600
+    )
+    if errors or minutes is None or fade_out_seconds is None:
+      return jsonify({"errors": errors}), 400
+    if not discovery.get_device_ip(speaker_name):
+      return jsonify({"error": "Speaker not found"}), 404
+    state = jobs.schedule_sleep_timer(speaker_name, minutes, fade_out_seconds)
+    return jsonify(state), 200
+
+
+@api_bp.route("/api/<speaker_name>/sleep-timer", methods=["DELETE"])
+def api_delete_sleep_timer(speaker_name: str) -> tuple[Any, int]:
+    """Cancel an active bedtime sleep timer for a speaker."""
+    canceled = jobs.cancel_sleep_timer(speaker_name)
+    return jsonify({"speaker": speaker_name, "active": False, "canceled": canceled}), 200
+
+
+@api_bp.route("/api/schedules/pause-all", methods=["POST"])
+def api_pause_all_schedules() -> tuple[Any, int]:
+    """Pause every active schedule across all speakers (vacation mode)."""
+    return jsonify(jobs.pause_all_schedules()), 200
+
+
+@api_bp.route("/api/schedules/resume-all", methods=["POST"])
+def api_resume_all_schedules() -> tuple[Any, int]:
+    """Resume paused schedules that are not locked for review."""
+    return jsonify(jobs.resume_all_schedules()), 200
+
+
+@api_bp.route("/api/<speaker_name>/zone", methods=["GET"])
+def api_get_zone(speaker_name: str) -> tuple[Any, int]:
+    """Read current multi-room zone membership for a speaker."""
+    device = discovery.resolve_device(speaker_name)
+    if not device:
+      return jsonify({"error": "Speaker not found"}), 404
+    zone = zones.get_zone(device["ip"])
+    if zone is None:
+      return jsonify({"speaker": speaker_name, "master": None, "members": []}), 200
+    by_id = {d.get("device_id"): d.get("name") for d in discovery.get_all_cached_devices() if d.get("device_id")}
+    enriched = [
+      {**member, "name": by_id.get(member.get("device_id"))}
+      for member in zone["members"]
+    ]
+    return jsonify({"speaker": speaker_name, "master": zone["master"], "members": enriched}), 200
+
+
+@api_bp.route("/api/<speaker_name>/zone", methods=["POST"])
+def api_set_zone(speaker_name: str) -> tuple[Any, int]:
+    """Group other speakers under this speaker as multi-room master."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("members"), list):
+      return jsonify({"error": "Expected {'members': [...]} speaker names."}), 400
+    master = discovery.resolve_device(speaker_name)
+    if not master or not master.get("device_id"):
+      return jsonify({"error": "Master speaker not found"}), 404
+    member_records: list[dict[str, str]] = [{"ip": master["ip"], "device_id": master["device_id"]}]
+    seen_ids = {master["device_id"]}
+    for raw_name in data["members"]:
+      if not isinstance(raw_name, str) or not raw_name.strip():
+        return jsonify({"error": "Member names must be non-empty strings."}), 400
+      member = discovery.resolve_device(raw_name.strip())
+      if not member or not member.get("device_id"):
+        return jsonify({"error": f"Member speaker '{raw_name}' not found"}), 404
+      if member["device_id"] not in seen_ids:
+        seen_ids.add(member["device_id"])
+        member_records.append({"ip": member["ip"], "device_id": member["device_id"]})
+    if not jobs.manual_control(
+      speaker_name, lambda current_ip: zones.set_zone(current_ip, master["device_id"], member_records)
+    ):
+      return _command_unconfirmed()
+    return jsonify({"speaker": speaker_name, "master": master["device_id"], "members": member_records}), 200
+
+
+@api_bp.route("/api/<speaker_name>/zone", methods=["DELETE"])
+def api_delete_zone(speaker_name: str) -> tuple[Any, int]:
+    """Disband the multi-room zone mastered by this speaker."""
+    master = discovery.resolve_device(speaker_name)
+    if not master or not master.get("device_id"):
+      return jsonify({"error": "Speaker not found"}), 404
+    if not jobs.manual_control(
+      speaker_name, lambda current_ip: zones.disband_zone(current_ip, master["device_id"])
+    ):
+      return _command_unconfirmed()
+    return jsonify({"speaker": speaker_name, "disbanded": True}), 200
+
+
+@api_bp.route("/api/backup", methods=["GET"])
+def api_backup_export() -> tuple[Any, int]:
+    """Export schedules and saved stations as a portable JSON backup bundle."""
+    payload = {
+      "version": 1,
+      "app_version": get_version_info().get("version"),
+      "exported_at": datetime.now(timezone.utc).isoformat(),
+      "schedules": jobs.get_current_config(),
+      "stations": favorites.stations(),
+    }
+    return jsonify(payload), 200
+
+
+@api_bp.route("/api/backup/restore", methods=["POST"])
+def api_backup_restore() -> tuple[Any, int]:
+    """Validate and restore schedules and saved stations from a backup JSON bundle."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+      return jsonify({"error": "Expected a JSON backup object."}), 400
+    schedules_raw = data.get("schedules")
+    if not isinstance(schedules_raw, dict):
+      return jsonify({"error": "Backup 'schedules' must be a speaker-to-schedule mapping."}), 400
+    sanitized = jobs.sanitize_config(schedules_raw)
+    if sanitized is None:
+      return jsonify({"error": "Invalid schedules in backup bundle."}), 400
+    schedules_restored = jobs.replace_all_schedules(sanitized)
+    stations_raw = data.get("stations", [])
+    overwrite = bool(data.get("overwrite_stations", False))
+    try:
+      stations_restored, stations_skipped = favorites.restore_stations(stations_raw, overwrite=overwrite)
+    except favorites.FavoriteError as exc:
+      return jsonify({"error": str(exc)}), 400
+    return jsonify({
+      "schedules_restored": schedules_restored,
+      "stations_restored": stations_restored,
+      "stations_skipped": stations_skipped,
+    }), 200
 

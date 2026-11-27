@@ -20,7 +20,10 @@ class Schedule(TypedDict):
     volume: int
     fade_in_duration: float
     fade_out_duration: float
+    fade_curve: NotRequired[str]
+    shuffle: NotRequired[bool]
     paused: bool
+    vacation_paused: NotRequired[bool]
 
 
 class SchedulePayload(TypedDict, total=False):
@@ -43,7 +46,10 @@ class SchedulePayload(TypedDict, total=False):
     volume: int
     fade_in_duration: float
     fade_out_duration: float
+    fade_curve: NotRequired[str]
+    shuffle: NotRequired[bool]
     paused: bool
+    vacation_paused: NotRequired[bool]
 
 
 class ConfigMutation(TypedDict):

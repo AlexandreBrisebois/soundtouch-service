@@ -143,9 +143,29 @@
       if (openMenu && !openMenu.wrapper.contains(event.target)) closeMenu();
     });
     function listeningVolume() {
-      const raw = el('stations-volume').value;
+      const raw = el('stations-volume').value.trim();
+      if (!/^\d+$/.test(raw)) return null;
       const value = Number(raw);
-      return raw !== '' && Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
+      return value >= 0 && value <= 100 ? value : null;
+    }
+    function syncListeningVolume(currentVolume) {
+      const currentEl = el('stations-volume-current');
+      const targetEl = el('stations-volume-target');
+      const sliderEl = el('stations-volume-slider');
+      if (currentVolume !== undefined && currentEl) {
+        const hasCurrent = Number.isInteger(currentVolume) && currentVolume >= 0 && currentVolume <= 100;
+        currentEl.textContent = hasCurrent ? `Current: ${currentVolume}%` : 'Current: unavailable';
+      }
+      const target = listeningVolume();
+      if (targetEl) targetEl.textContent = target !== null ? `Target: ${target}%` : 'Target: —';
+      if (sliderEl) {
+        const v = String(target ?? 0);
+        sliderEl.value = v;
+        sliderEl.setAttribute?.('aria-valuetext', `${v}%`);
+        sliderEl.style?.setProperty?.('--attr-min', '0');
+        sliderEl.style?.setProperty?.('--attr-max', '100');
+        sliderEl.style?.setProperty?.('--control-value', v);
+      }
     }
     async function listen(station) {
       if (!active || writing) return;
@@ -165,7 +185,9 @@
         }
         confirmation = {kind:'listen', station:{...station}, speaker, speaker_id:options.speaker_id, trigger};
         const volume = options.volume;
-        el('stations-volume').value = Number.isInteger(volume) && volume >= 0 && volume <= 100 ? String(volume) : '';
+        const validVolume = Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : null;
+        el('stations-volume').value = validVolume !== null ? String(validVolume) : '';
+        syncListeningVolume(validVolume);
         el('stations-volume-help').textContent = el('stations-volume').value === ''
           ? 'Current volume could not be read. Choose your listening volume.' : 'Current speaker volume. Adjust it before playing.';
         el('stations-confirm-text').textContent = `Play “${station.name}” on ${speaker}. ${options.requires_idle ? 'Stop current audio first. ' : 'This may replace current audio. '}${options.requires_wisp_running ? 'Keep Wisp running. ' : ''}Radio continues until stopped or the stream ends.`;
@@ -397,14 +419,14 @@
       finally{draftBusy=false;setBusy();}
     }
     function renderSession(){if(!radioSession)return;const op=radioSession.operation || {};el('stations-session').hidden=false;el('stations-session-status').textContent=op.state==='playing'?`Playing ${radioSession.station.name} on ${radioSession.speaker}. Audibility not verified.`:`${radioSession.station.name} on ${radioSession.speaker}: ${op.state || 'accepted'}${op.reason?' · '+op.reason:''}`;el('stations-session-stop').disabled=radioSession.direct || !radioSession.speaker_id || !op.operation_id;}
-    function pollSessionSoon(){if(sessionPoll)clearTimeout(sessionPoll);if(active && radioSession && !['completed','failed','canceled','skipped','replaced'].includes(radioSession.operation?.state)){sessionPoll=setTimeout(checkSession,1500);sessionPoll.unref?.();}}
+    function pollSessionSoon(){if(sessionPoll)clearTimeout(sessionPoll);if(active && radioSession && !['completed','failed','canceled','skipped','replaced','unknown'].includes(radioSession.operation?.state)){sessionPoll=setTimeout(checkSession,1500);sessionPoll.unref?.();}}
     async function checkSession(){if(!active || !radioSession)return;const captured=radioSession;try{const result=await request(`/api/${encodeURIComponent(captured.speaker)}/operations`);if(!active || radioSession!==captured)return;const op=result.last_outcome || result.operation || result;if(op.operation_id===captured.operation?.operation_id)captured.operation=op;else if(op.operation_id)captured.operation={...captured.operation,state:'replaced',reason:'Another session is current; old Stop cannot stop it.'};renderSession();pollSessionSoon();}catch(error){if(active)message(`${error.message} Check playback before retrying.`);}}
     async function stopSession(){if(!radioSession || writing)return;const captured=radioSession;writing=true;setBusy();try{const result=await request(`/api/${encodeURIComponent(captured.speaker)}/stations/${encodeURIComponent(captured.station.id)}/stop`,post({speaker_id:captured.speaker_id,operation_id:captured.operation.operation_id}));captured.operation=result.operation;renderSession();pollSessionSoon();}catch(error){message(`${error.message} Stop unconfirmed; check current playback.`);}finally{writing=false;setBusy();}}
     el('station-draft-test').addEventListener('click',testDraft);
     el('station-draft-check').addEventListener('click',checkDraft);
     el('station-draft-stop').addEventListener('click',stopDraft);
     el('station-draft-audible').addEventListener('change',setBusy);
-    el('station-url').addEventListener('input',()=>{el('station-draft-audible').checked=false;draftStopped=false;setBusy();draftMessage('URL changed. Save requires a test of this URL; Stop any previous test first.');});
+    el('station-url').addEventListener('input',()=>{el('station-draft-audible').checked=false;el('station-draft-audible').disabled=true;draftStopped=false;setBusy();draftMessage('URL changed. Save requires a test of this URL; Stop any previous test first.');});
     el('stations-session-check').addEventListener('click',checkSession);
     el('stations-session-stop').addEventListener('click',stopSession);
 
@@ -415,6 +437,12 @@
     el('stations-add-form').addEventListener('submit', add);
     el('stations-confirm').addEventListener('click', confirm);
     el('stations-volume').addEventListener('input', () => {
+      syncListeningVolume();
+      if (confirmation?.kind === 'listen') el('stations-confirm').disabled = writing || listeningVolume() === null;
+    });
+    el('stations-volume-slider')?.addEventListener('input', () => {
+      el('stations-volume').value = el('stations-volume-slider').value;
+      syncListeningVolume();
       if (confirmation?.kind === 'listen') el('stations-confirm').disabled = writing || listeningVolume() === null;
     });
     el('stations-accept-risk').addEventListener('change', () => {

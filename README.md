@@ -68,12 +68,17 @@ Most tools just "turn things on." Wisp is designed to be **polite, precise, and 
 Get Wisp running quickly.
 
 ```bash
-cp deployment/config.json ./config.json
+mkdir -p config state
+cp deployment/config.json ./config/config.json
 
 docker run -d \
   --name wisp \
   --network host \
-  -v $(pwd)/config.json:/workspace/config.json \
+  -e CONFIG_FILE=/workspace/config/config.json \
+  -e FAVORITES_FILE=/workspace/state/favorites.json \
+  -e WISP_SCHEDULED_ENDS_FILE=/workspace/state/scheduled_ends.json \
+  -v $(pwd)/config:/workspace/config \
+  -v $(pwd)/state:/workspace/state \
   -p 9001:9001 \
   brisebois/soundtouch-service:latest
 ```

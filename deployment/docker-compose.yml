@@ -13,7 +13,9 @@ services:
     environment:
       # API Port configuration
       - PORT=9001
+      - CONFIG_FILE=/workspace/config/config.json
       - FAVORITES_FILE=/workspace/state/favorites.json
+      - WISP_SCHEDULED_ENDS_FILE=/workspace/state/scheduled_ends.json
       # Radio relay/metadata origin, stable and reachable by speakers:
       # - WISP_BASE_URL=http://wisp.lan:9001
       # ICI conversion is automatic in this Linux/FFmpeg image; no activation flag.
@@ -24,10 +26,9 @@ services:
       - TZ=America/New_York
 
     volumes:
-      # Maps the configuration file into the container. 
-      # You can edit this file in Synology File Station and the schedule will update instantly.
-      - ./config.json:/workspace/config.json
-      # Directory mount supports atomic favorites.json replacement.
+      # Directory mount supports crash-safe atomic config.json replacement.
+      - ./config:/workspace/config
+      # Directory mount supports atomic favorites.json and scheduled_ends.json replacement.
       - ./state:/workspace/state
 
     restart: unless-stopped

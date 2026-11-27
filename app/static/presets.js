@@ -79,7 +79,7 @@
       el('preset-test-confirmation').hidden = true;
     }
     function close(restoreFocus = true) {
-      gate.cancel(); speaker = null; source = null; stack = []; resetSelection();
+      gate.cancel(); busy(false); speaker = null; source = null; stack = []; resetSelection();
       el('presets-panel').hidden = true;
       el('btn-manage-presets').setAttribute('aria-expanded', 'false');
       if (restoreFocus) el('btn-manage-presets').focus();
@@ -136,7 +136,13 @@
         if (!gate.current(ticket) || speaker !== name) return;
         data = result; favorites = result.favorites || [];
         renderFavorites(); renderSources();
-        (data.presets || []).forEach(preset => el('preset-native-slots').append(text('p', `Button ${preset.slot}: ${preset.name}`)));
+        (data.presets || []).forEach(preset => {
+          const row = text('p', `Button ${preset.slot}: ${preset.name}`);
+          if (preset.eol_cloud_warning) {
+            row.append(' ', text('span', 'Cloud service ended', 'preset-eol-badge'));
+          }
+          el('preset-native-slots').append(row);
+        });
         (data.external_playback || []).forEach(item => el('preset-external-playback').append(text(
           'p', `${item.name} · Speaker-reported ${item.ready ? 'ready' : 'unavailable'} — ${item.guidance}`)));
         if (!(data.external_playback || []).length) {
@@ -174,8 +180,8 @@
           const row = text('div', '', 'preset-library-item');
           row.append(text('span', item.name));
           if (item.is_dir) row.append(button('Open', () => browse(item, 1, false, [...stack, item])));
-          if (item.is_dir && item.playable && item.presetable) row.append(button('Choose', () => choose(item)));
-          else if (!item.is_dir) row.append(text('span', 'Not preset-ready', 'preset-help'));
+          if ((item.is_dir || item.is_collection) && item.playable && item.presetable) row.append(button('Choose', () => choose(item)));
+          else if (!item.is_dir && !item.is_collection) row.append(text('span', 'Not preset-ready', 'preset-help'));
           list.append(row);
         });
         el('preset-up').disabled = !stack.length;

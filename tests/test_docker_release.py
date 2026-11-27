@@ -23,6 +23,8 @@ def repository(tmp_path, monkeypatch):
     git('init', '-q')
     git('config', 'user.email', 'test@example.invalid')
     git('config', 'user.name', 'Release test')
+    git('config', 'commit.gpgsign', 'false')
+    git('config', 'tag.gpgsign', 'false')
     git('commit', '--allow-empty', '-qm', 'main commit')
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     return git

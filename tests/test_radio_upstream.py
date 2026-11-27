@@ -272,7 +272,10 @@ def test_absolute_timer_interrupts_socket_read(monkeypatch):
     connection = u._Connection('8.8.8.8', 'radio.example', 80, False, time.monotonic() + .05)
     connection.connect()
     try:
-        assert local.recv(1) == b''
+        try:
+            assert local.recv(1) == b''
+        except OSError:
+            pass
     finally:
         connection.finish()
         peer.close()

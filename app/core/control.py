@@ -1,11 +1,12 @@
 import logging
 import math
 import time
+from typing import Any
 import xml.etree.ElementTree as ET
 
 from requests.exceptions import RequestException
 
-from app.core.constants import HTTP_POST_TIMEOUT_SECONDS, SOUNDTOUCH_HTTP_PORT
+from app.core.constants import HTTP_GET_TIMEOUT_SECONDS, HTTP_POST_TIMEOUT_SECONDS, SOUNDTOUCH_HTTP_PORT
 from app.core.http_client import command_session as session
 from app.core.http_client import parse_speaker_xml, read_response_body
 
@@ -81,6 +82,52 @@ def power_action(ip: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool
 
 def stop_action(ip: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
     return send_key(ip, "STOP", timeout=timeout)
+
+
+def play_pause_action(ip: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
+    """Send PLAY_PAUSE key pair; never confirm playback without fresh status read."""
+    return send_key(ip, "PLAY_PAUSE", timeout=timeout)
+
+
+def next_track_action(ip: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
+    return send_key(ip, "NEXT_TRACK", timeout=timeout)
+
+
+def prev_track_action(ip: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
+    return send_key(ip, "PREV_TRACK", timeout=timeout)
+
+
+def mute_action(ip: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
+    return send_key(ip, "MUTE", timeout=timeout)
+
+
+def shuffle_action(ip: str, enabled: bool = True, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
+    return send_key(ip, "SHUFFLE_ON" if enabled else "SHUFFLE_OFF", timeout=timeout)
+
+
+VALID_AUDIO_MODES = ("AUDIO_MODE_NORMAL", "AUDIO_MODE_DIALOG", "AUDIO_MODE_NIGHT")
+
+
+def get_audio_dsp(ip: str, *, timeout: float = HTTP_GET_TIMEOUT_SECONDS) -> dict[str, Any] | None:
+    """Read current DSP audio mode and supported modes, or None if unsupported/offline."""
+    from app.core import status
+    root = status._get_xml(ip, "audiodspcontrols", "audiodspcontrols", timeout=timeout)
+    if root is None:
+        return None
+    supported = [mode for mode in (root.get("supportedaudiomodes") or "").split("|") if mode]
+    return {
+        "audiomode": root.get("audiomode") or "AUDIO_MODE_NORMAL",
+        "supported_modes": supported,
+    }
+
+
+def set_audio_mode(ip: str, mode: str, *, timeout: float = HTTP_POST_TIMEOUT_SECONDS) -> bool:
+    """Set Bose Audio DSP mode (Normal, Dialog, Night)."""
+    if mode not in VALID_AUDIO_MODES:
+        return False
+    element = ET.Element("audiodspcontrols", {"audiomode": mode})
+    payload = '<?xml version="1.0" ?>' + ET.tostring(element, encoding="unicode")
+    return _post_command(ip, "audiodspcontrols", payload, timeout=timeout)
 
 
 def play_preset(

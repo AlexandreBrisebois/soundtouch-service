@@ -53,6 +53,7 @@ class _Connection(http.client.HTTPConnection):
         self.deadline = deadline
         self.transport: socket.socket | None = None
         self.timer: threading.Timer | None = None
+        self._close_lock = threading.Lock()
 
     def connect(self) -> None:
         super().connect()
@@ -69,13 +70,18 @@ class _Connection(http.client.HTTPConnection):
             self.sock.do_handshake()
 
     def abort(self) -> None:
-        sock = self.transport
+        with self._close_lock:
+            sock = self.transport
+            self.transport = None
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-            sock.close()
+            try:
+                sock.close()
+            except OSError:
+                pass
 
     def streaming(self, idle_timeout: float) -> None:
         if self.timer is not None:

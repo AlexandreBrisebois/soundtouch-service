@@ -162,6 +162,22 @@ def capabilities(ip: str) -> set[str]:
     return {item.get('location', '') for item in root.findall('URL')}
 
 
+EOL_CLOUD_SOURCES = frozenset({'TUNEIN', 'PANDORA', 'IHEART', 'DEEZER', 'SIRIUSXM'})
+
+
+def _format_preset_entry(slot: int, item: dict[str, Any] | None) -> dict[str, Any]:
+    if not item:
+        return {'slot': slot, 'name': 'Empty'}
+    source = str(item.get('source') or '').upper()
+    entry: dict[str, Any] = {'slot': slot, 'name': item['name']}
+    if source in EOL_CLOUD_SOURCES:
+        entry['eol_cloud_warning'] = True
+        entry['eol_cloud_reason'] = (
+            'Bose ended cloud preset services in May 2026; replace with a local station or NAS collection.'
+        )
+    return entry
+
+
 def overview(speaker: str) -> dict[str, Any]:
     found = device(speaker)
     sources = library.read_sources(found['ip'])
@@ -182,7 +198,7 @@ def overview(speaker: str) -> dict[str, Any]:
     return {'favorites': saved, 'speaker_id': found['device_id'],
             'external_playback': library.external_playback(sources),
             'sources': [{k: s[k] for k in ('id', 'name', 'ready')} for s in sources if s['source'] == 'STORED_MUSIC'],
-            'presets': [{'slot': slot, 'name': item['name'] if item else 'Empty'} for slot, item in slots.items()],
+            'presets': [_format_preset_entry(slot, item) for slot, item in slots.items()],
             'radio': {'available': False, 'reason': 'Radio plays from Wisp without changing a physical speaker button.',
                       'native_preset': {'available': False, 'blockers': ['radio_preset_assignment_unsupported']},
                       'station_playback': {'available': bool(base and ready and '/select' in supported),
@@ -443,3 +459,52 @@ def station_descriptor(station_id: str) -> dict[str, Any]:
     stream = {'hasPlaylist': True, 'isRealtime': True, 'streamUrl': _safe_url(value['url'])}
     return {'artist': {}, 'audio': {**stream, 'streams': [stream]}, 'imageUrl': '',
             'name': value['name'], 'streamType': 'liveRadio'}
+
+
+def restore_stations(entries: list[Any], *, overwrite: bool = False) -> tuple[int, int]:
+    """Import station entries from a backup bundle under lock, returning (restored, skipped)."""
+    if not isinstance(entries, list):
+        raise FavoriteError('Stations must be a list.')
+    restored = 0
+    skipped = 0
+    with _lock:
+        document = _load()
+        stored = document.setdefault('stations', {})
+        by_url = {item['url']: item for item in stored.values() if isinstance(item, dict) and item.get('url')}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                skipped += 1
+                continue
+            try:
+                name = _name(entry.get('name'))
+                url = _safe_url(entry.get('url'))
+            except FavoriteError:
+                skipped += 1
+                continue
+            existing = by_url.get(url)
+            if existing and not existing.get('removed'):
+                if overwrite:
+                    existing['name'] = name
+                    restored += 1
+                else:
+                    skipped += 1
+                continue
+            if existing and existing.get('removed'):
+                if overwrite:
+                    existing.pop('removed', None)
+                    existing['name'] = name
+                    restored += 1
+                else:
+                    skipped += 1
+                continue
+            if len(stored) >= 500:
+                skipped += 1
+                continue
+            new_id = uuid.uuid4().hex
+            record = {'id': new_id, 'name': name, 'url': url}
+            stored[new_id] = record
+            by_url[url] = record
+            restored += 1
+        if restored > 0:
+            _save(document)
+    return restored, skipped

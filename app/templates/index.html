@@ -13,7 +13,20 @@
 
   <!-- Android PWA -->
   <link rel="manifest" href="/app-static/manifest.json">
-  <meta name="theme-color" content="#57534E">
+  <meta name="theme-color" content="#F8F5F0">
+  <script>
+  (function () {
+    try {
+      var pref = localStorage.getItem('wisp-theme') || 'auto';
+      if (pref === 'light' || pref === 'dark') {
+        document.documentElement.setAttribute('data-theme', pref);
+      }
+      var isDark = pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isDark ? '#161513' : '#F8F5F0');
+    } catch (_) {}
+  })();
+  </script>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="/app-static/icon.png">
@@ -39,7 +52,7 @@
 
 <!-- Splash screen -->
 <div id="splash">
-  <img src="/app-static/icon.png" alt="App icon">
+  <img src="/app-static/icon.png" alt="">
   <p>Wisp</p>
 </div>
 
@@ -59,6 +72,8 @@
 </script>
 
 <div id="app">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <main id="main-content" tabindex="-1">
 
   <!-- ══════════════════════════════════════════════════════════════
        SCREEN 1: HUB
@@ -66,13 +81,32 @@
   <div id="view-hub" class="view">
     <div class="header">
       <div>
-        <div class="header-title">Wisp</div>
+        <h1 class="header-title" tabindex="-1">Wisp</h1>
         <div class="header-sub" id="hub-greeting">Good afternoon</div>
       </div>
-
+      <div class="header-actions">
+        <div class="theme-switcher" id="theme-switcher" role="group" aria-label="Color theme">
+          <button class="theme-btn active" type="button" data-theme-choice="light" aria-label="Light mode" title="Light mode" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          </button>
+          <button class="theme-btn" type="button" data-theme-choice="dark" aria-label="Dark mode" title="Dark mode" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+        </div>
+        <button class="header-icon-btn" id="btn-app-options" type="button" aria-label="App options and backup" title="App options and backup" aria-haspopup="dialog" aria-controls="overlay-backup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="scroll-body" id="hub-body">
+      <div class="vacation-bar" id="hub-vacation-bar" hidden>
+        <div class="vacation-bar-text" id="hub-vacation-status" role="status" aria-live="polite"></div>
+        <div class="vacation-bar-actions">
+          <button class="preset-action" id="btn-pause-all" type="button">Pause All</button>
+          <button class="preset-action" id="btn-resume-all" type="button" hidden>Resume All</button>
+        </div>
+      </div>
       <div class="section-label" id="hub-section-label">Speakers</div>
       <div class="spinner" id="hub-spinner"></div>
       <div id="speaker-list"></div>
@@ -81,7 +115,7 @@
     <div class="thumb-bar hub-actions">
       <button class="preset-action" id="btn-refresh" type="button">Refresh Speakers</button>
       <button class="btn-power btn-turn-off-all" id="btn-all-off">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
         Turn All Off
       </button>
     </div>
@@ -93,15 +127,70 @@
   <div id="view-speaker" class="view">
     <div class="header">
       <button class="header-back" id="btn-back-hub">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
         Speakers
       </button>
     </div>
 
     <div class="scroll-body" id="detail-body">
       <div id="detail-speaker-header" class="detail-speaker-header">
-        <div class="detail-speaker-name" id="detail-speaker-name"></div>
+        <div class="detail-header-top">
+          <h1 class="detail-speaker-name" id="detail-speaker-name" tabindex="-1"></h1>
+          <span class="detail-zone-pill" id="detail-zone-pill" hidden></span>
+        </div>
         <div class="detail-speaker-status" id="detail-speaker-status"></div>
+        <div class="now-playing-card" id="detail-now-playing" hidden>
+          <img class="now-playing-art" id="detail-now-playing-art" alt="" hidden>
+          <div class="now-playing-art-fallback" id="detail-now-playing-fallback" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </div>
+          <div class="now-playing-meta">
+            <div class="now-playing-track" id="detail-now-playing-track"></div>
+            <div class="now-playing-artist" id="detail-now-playing-artist"></div>
+            <div class="now-playing-station" id="detail-now-playing-station"></div>
+          </div>
+        </div>
+        <div class="room-controls" id="room-controls">
+          <div class="transport-row" role="group" aria-label="Playback controls">
+            <button class="transport-btn" id="btn-transport-prev" type="button" aria-label="Previous track" title="Previous track">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+            </button>
+            <button class="transport-btn transport-btn-primary" id="btn-transport-play" type="button" aria-label="Play" title="Play">
+              <svg id="icon-transport-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+              <svg id="icon-transport-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            </button>
+            <button class="transport-btn" id="btn-transport-next" type="button" aria-label="Next track" title="Next track">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
+            <button class="transport-btn" id="btn-transport-mute" type="button" aria-label="Mute or unmute" title="Mute or unmute">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+            </button>
+          </div>
+          <div class="room-volume-row">
+            <label class="visually-hidden" for="detail-volume">Room volume</label>
+            <div class="slider-row">
+              <span class="room-control-icon" aria-hidden="true" title="Room volume">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </span>
+              <input type="range" id="detail-volume" min="0" max="100" value="15" aria-label="Room volume" aria-valuetext="15%">
+              <span class="vol-value" id="detail-vol-display">15</span>
+            </div>
+          </div>
+          <div class="detail-presets-row" id="detail-presets" aria-label="Quick presets"></div>
+          <div class="detail-stations-row" id="detail-stations" aria-label="Quick radio stations" hidden></div>
+          <div class="sleep-timer-row" id="detail-sleep-timer">
+            <span class="room-control-icon" aria-hidden="true" title="Bedtime sleep timer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
+            </span>
+            <div class="sleep-pills" role="group" aria-label="Sleep timer presets">
+              <button class="sleep-pill" data-sleep-min="15" type="button">15m</button>
+              <button class="sleep-pill" data-sleep-min="30" type="button">30m</button>
+              <button class="sleep-pill" data-sleep-min="45" type="button">45m</button>
+              <button class="sleep-pill" id="btn-sleep-off" type="button" hidden>Off</button>
+            </div>
+            <span class="sleep-status" id="detail-sleep-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
         <p class="schedule-meta" id="detail-operation" role="status" aria-live="polite" aria-atomic="true">No recent automation run.</p>
         <button class="btn-pause" id="btn-stop-radio" type="button" hidden>Stop radio</button>
         <p class="schedule-meta" id="detail-physical-stop" role="alert" hidden>Radio may still be playing. Use the speaker’s physical Stop button and check its volume. Closing Wisp does not stop direct radio.</p>
@@ -109,16 +198,35 @@
         <p class="schedule-meta" id="cancel-operation-help" hidden>Cancels pending playback and fades. Audio already playing may continue.</p>
       </div>
 
-      <div class="section-label">Schedules</div>
+      <h2 class="section-label">Schedules</h2>
       <div id="schedule-list"><div class="spinner"></div></div>
 
       <button class="btn-add-schedule" id="btn-add-schedule">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         Add Schedule
       </button>
+      <details class="support-settings" id="room-zone-panel">
+        <summary>Group Rooms</summary>
+        <p class="preset-help">Group other speakers with this speaker so they play the same music together.</p>
+        <div id="zone-member-list" class="zone-member-list"></div>
+        <div class="backup-actions">
+          <button class="preset-action" id="btn-zone-apply" type="button">Apply group</button>
+          <button class="preset-action" id="btn-zone-disband" type="button">Ungroup</button>
+        </div>
+        <p class="preset-help" id="zone-status" role="status" aria-live="polite"></p>
+      </details>
       <details class="support-settings" id="speaker-settings">
         <summary>Settings</summary>
         <p class="preset-help">Supporting setup for this speaker. Your schedules stay above.</p>
+        <div class="audio-mode-block" id="audio-mode-block" hidden>
+          <span class="form-label">Sound profile</span>
+          <div class="audio-mode-pills" role="group" aria-label="Audio mode">
+            <button class="audio-mode-btn" data-audio-mode="AUDIO_MODE_NORMAL" aria-pressed="false" type="button">Normal</button>
+            <button class="audio-mode-btn" data-audio-mode="AUDIO_MODE_DIALOG" aria-pressed="false" type="button">Dialog</button>
+            <button class="audio-mode-btn" data-audio-mode="AUDIO_MODE_NIGHT" aria-pressed="false" type="button">Night</button>
+          </div>
+          <p class="preset-help" id="audio-mode-status" role="status" aria-live="polite"></p>
+        </div>
       <button class="preset-action" id="btn-speaker-stations" type="button">Radio library</button>
       <button class="preset-action" id="btn-manage-presets" type="button" aria-expanded="false" aria-controls="presets-panel">Music libraries &amp; speaker buttons</button>
       <section class="preset-panel" id="presets-panel" hidden aria-labelledby="presets-title">
@@ -159,7 +267,7 @@
 
     <div class="thumb-bar">
       <button class="btn-power btn-power-single" id="btn-power-speaker">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
         Power
       </button>
     </div>
@@ -171,129 +279,163 @@
   <div id="view-form" class="view">
     <div class="header">
       <button class="header-back" id="btn-back-speaker">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
         <span id="form-back-label">Back</span>
       </button>
-      <div class="header-title" id="form-title">Add Schedule</div>
+      <h1 class="header-title" id="form-title" tabindex="-1">Add Schedule</h1>
     </div>
 
     <div class="form-body">
-      <!-- Name -->
-      <div class="form-group">
-        <label class="form-label" for="f-name">Schedule Name</label>
-        <input class="form-input" type="text" id="f-name" placeholder="Morning Routine" maxlength="60">
-      </div>
-
-      <!-- Days -->
-      <div class="form-group">
-        <label class="form-label">Days</label>
-        <div class="day-quick">
-          <button class="chip-quick" data-quick="weekdays">Weekdays</button>
-          <button class="chip-quick" data-quick="weekends">Weekends</button>
-          <button class="chip-quick" data-quick="all">All</button>
-        </div>
-        <div class="day-chips" id="day-chips">
-          <button class="day-chip" data-day="monday">M</button>
-          <button class="day-chip" data-day="tuesday">T</button>
-          <button class="day-chip" data-day="wednesday">W</button>
-          <button class="day-chip" data-day="thursday">T</button>
-          <button class="day-chip" data-day="friday">F</button>
-          <button class="day-chip" data-day="saturday">S</button>
-          <button class="day-chip" data-day="sunday">S</button>
+      <div class="schedule-starters" id="schedule-starters" role="group" aria-label="Routine starter templates">
+        <div class="starters-label">Quick starters</div>
+        <div class="starters-row">
+          <button class="starter-chip" type="button" data-starter="morning" aria-pressed="false">Morning Wake-Up</button>
+          <button class="starter-chip" type="button" data-starter="evening" aria-pressed="false">Evening Wind-Down</button>
+          <button class="starter-chip" type="button" data-starter="weekend" aria-pressed="false">Weekend Slow Start</button>
         </div>
       </div>
 
-      <!-- Times -->
-      <div class="time-row">
+      <div class="form-card">
+        <div class="form-card-title">Routine &amp; Days</div>
+        <!-- Name -->
         <div class="form-group">
-          <label class="form-label" for="f-on">On Time</label>
-          <input class="form-input" type="time" id="f-on" value="06:15">
+          <label class="form-label" for="f-name">Schedule Name</label>
+          <input class="form-input" type="text" id="f-name" placeholder="Morning Routine" maxlength="60">
         </div>
+
+        <!-- Days -->
         <div class="form-group">
-          <label class="form-label" for="f-off">Fade-out start time</label>
-          <input class="form-input" type="time" id="f-off" value="07:30">
-        </div>
-      </div>
-
-      <p class="preset-help">The speaker is intended to turn off after the fade-out finishes.</p>
-
-      <!-- Volume -->
-      <div class="form-group">
-        <label class="form-label" for="f-volume">Volume</label>
-        <div class="slider-row">
-          <input type="range" id="f-volume" min="0" max="100" value="10" aria-label="Volume level">
-          <span class="vol-value" id="vol-display">10</span>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="f-play-kind">What to play</label>
-        <select class="form-input" id="f-play-kind" aria-controls="schedule-radio schedule-favorite schedule-preset schedule-aux">
-          <option value="">Choose music…</option>
-          <option value="collection">Music library collection</option>
-          <option value="radio">Radio station</option>
-          <option value="favorite">Saved favorite</option>
-          <option value="preset">Speaker button</option>
-          <option value="aux">AUX input</option>
-        </select>
-      </div>
-      <div class="form-group" id="schedule-collection" hidden>
-        <p id="collection-schedule-name"></p>
-        <label class="form-label" for="f-collection-speaker">Speaker</label>
-        <select class="form-input" id="f-collection-speaker"></select>
-        <p id="collection-schedule-help" role="status" aria-live="polite"></p>
-        <button class="preset-action" id="collection-change-music" type="button">Change music</button>
-        <button class="preset-action" id="collection-check" type="button">Check Again</button>
-      </div>
-      <div class="form-group" id="schedule-radio" hidden>
-        <label class="form-label" for="f-station">Radio station</label>
-        <select class="form-input" id="f-station" aria-describedby="station-schedule-help"><option value="">Choose a station…</option></select>
-        <p class="preset-help" id="station-schedule-help">A station can play on this schedule without occupying a speaker button. Wisp must stay available.</p>
-      </div>
-      <div class="form-group" id="schedule-favorite" hidden>
-        <label class="form-label" for="f-favorite">Saved favorite</label>
-        <select class="form-input" id="f-favorite" aria-describedby="favorite-schedule-help"><option value="">Choose a favorite…</option></select>
-        <p class="preset-help" id="favorite-schedule-help">A saved favorite checks its button assignment before a scheduled start.</p>
-      </div>
-      <!-- Preset -->
-      <div class="form-group" id="schedule-preset" hidden>
-        <label class="form-label">Speaker button</label>
-        <div class="preset-pills" id="preset-pills">
-          <button class="preset-pill active" data-preset="1" aria-pressed="true">1</button>
-          <button class="preset-pill" data-preset="2" aria-pressed="false">2</button>
-          <button class="preset-pill" data-preset="3" aria-pressed="false">3</button>
-          <button class="preset-pill" data-preset="4" aria-pressed="false">4</button>
-          <button class="preset-pill" data-preset="5" aria-pressed="false">5</button>
-          <button class="preset-pill" data-preset="6" aria-pressed="false">6</button>
-
-        </div>
-      </div>
-
-      <p class="preset-help" id="schedule-aux" hidden>Plays audio from the speaker’s AUX input. Keep the connected device ready.</p>
-
-      <!-- Fade In -->
-      <div class="form-group">
-        <label class="form-label">Fade In</label>
-        <div class="stepper-row">
-          <span class="stepper-label">Gradually increase volume</span>
-          <div class="stepper-group">
-            <button class="stepper-btn" data-stepper="fade-in" data-dir="-1">−</button>
-            <span class="stepper-val" id="fade-in-display">5 min</span>
-            <button class="stepper-btn" data-stepper="fade-in" data-dir="1">+</button>
+          <label class="form-label">Days</label>
+          <div class="day-quick">
+            <button class="chip-quick" data-quick="weekdays" type="button" aria-pressed="false">Weekdays</button>
+            <button class="chip-quick" data-quick="weekends" type="button" aria-pressed="false">Weekends</button>
+            <button class="chip-quick" data-quick="all" type="button" aria-pressed="false">All</button>
+          </div>
+          <div class="day-chips" id="day-chips">
+            <button class="day-chip" data-day="monday" type="button" aria-label="Monday" aria-pressed="false">M</button>
+            <button class="day-chip" data-day="tuesday" type="button" aria-label="Tuesday" aria-pressed="false">T</button>
+            <button class="day-chip" data-day="wednesday" type="button" aria-label="Wednesday" aria-pressed="false">W</button>
+            <button class="day-chip" data-day="thursday" type="button" aria-label="Thursday" aria-pressed="false">T</button>
+            <button class="day-chip" data-day="friday" type="button" aria-label="Friday" aria-pressed="false">F</button>
+            <button class="day-chip" data-day="saturday" type="button" aria-label="Saturday" aria-pressed="false">S</button>
+            <button class="day-chip" data-day="sunday" type="button" aria-label="Sunday" aria-pressed="false">S</button>
           </div>
         </div>
       </div>
 
-      <!-- Fade Out -->
-      <div class="form-group">
-        <label class="form-label">Fade Out</label>
-        <div class="stepper-row">
-          <span class="stepper-label">Gradually lower volume</span>
-          <div class="stepper-group">
-            <button class="stepper-btn" data-stepper="fade-out" data-dir="-1">−</button>
-            <span class="stepper-val" id="fade-out-display">1 min</span>
-            <button class="stepper-btn" data-stepper="fade-out" data-dir="1">+</button>
+      <div class="form-card">
+        <div class="form-card-title">Timing</div>
+        <!-- Times -->
+        <div class="time-row">
+          <div class="form-group">
+            <label class="form-label" for="f-on">On Time</label>
+            <input class="form-input" type="time" id="f-on" value="06:15">
           </div>
+          <div class="form-group">
+            <label class="form-label" for="f-off">Fade-out start time</label>
+            <input class="form-input" type="time" id="f-off" value="07:30">
+          </div>
+        </div>
+        <p class="preset-help" id="timing-preview" role="status" aria-live="polite">The speaker is intended to turn off after the fade-out finishes.</p>
+        <p class="overlap-notice" id="schedule-overlap-warning" role="status" aria-live="polite" hidden></p>
+      </div>
+
+      <div class="form-card">
+        <div class="form-card-title">Music</div>
+        <div class="form-group">
+          <label class="form-label" for="f-play-kind">What to play</label>
+          <select class="form-input" id="f-play-kind" aria-controls="schedule-radio schedule-favorite schedule-preset schedule-aux">
+            <option value="">Choose music…</option>
+            <option value="collection">Music library collection</option>
+            <option value="radio">Radio station</option>
+            <option value="favorite">Saved favorite</option>
+            <option value="preset">Speaker button</option>
+            <option value="aux">AUX input</option>
+          </select>
+        </div>
+        <div class="form-group" id="schedule-collection" hidden>
+          <p id="collection-schedule-name"></p>
+          <label class="form-label" for="f-collection-speaker">Speaker</label>
+          <select class="form-input" id="f-collection-speaker"></select>
+          <p id="collection-schedule-help" role="status" aria-live="polite"></p>
+          <button class="preset-action" id="collection-change-music" type="button">Change music</button>
+          <button class="preset-action" id="collection-check" type="button">Check Again</button>
+        </div>
+        <div class="form-group" id="schedule-radio" hidden>
+          <label class="form-label" for="f-station">Radio station</label>
+          <select class="form-input" id="f-station" aria-describedby="station-schedule-help"><option value="">Choose a station…</option></select>
+          <p class="preset-help" id="station-schedule-help">A station can play on this schedule without occupying a speaker button. Wisp must stay available.</p>
+        </div>
+        <div class="form-group" id="schedule-favorite" hidden>
+          <label class="form-label" for="f-favorite">Saved favorite</label>
+          <select class="form-input" id="f-favorite" aria-describedby="favorite-schedule-help"><option value="">Choose a favorite…</option></select>
+          <p class="preset-help" id="favorite-schedule-help">A saved favorite checks its button assignment before a scheduled start.</p>
+        </div>
+        <!-- Preset -->
+        <div class="form-group" id="schedule-preset" hidden>
+          <label class="form-label">Speaker button</label>
+          <div class="preset-pills" id="preset-pills">
+            <button class="preset-pill active" data-preset="1" aria-pressed="true" type="button">1</button>
+            <button class="preset-pill" data-preset="2" aria-pressed="false" type="button">2</button>
+            <button class="preset-pill" data-preset="3" aria-pressed="false" type="button">3</button>
+            <button class="preset-pill" data-preset="4" aria-pressed="false" type="button">4</button>
+            <button class="preset-pill" data-preset="5" aria-pressed="false" type="button">5</button>
+            <button class="preset-pill" data-preset="6" aria-pressed="false" type="button">6</button>
+
+          </div>
+        </div>
+
+        <p class="preset-help" id="schedule-aux" hidden>Plays audio from the speaker’s AUX input. Keep the connected device ready.</p>
+      </div>
+
+      <div class="form-card">
+        <div class="form-card-title">Volume &amp; Fades</div>
+        <!-- Volume -->
+        <div class="form-group">
+          <label class="form-label" for="f-volume">Volume</label>
+          <div class="slider-row">
+            <input type="range" id="f-volume" min="0" max="100" value="10" aria-valuetext="10%">
+            <span class="vol-value" id="vol-display">10</span>
+            <button class="preset-action sound-check-btn" id="btn-sound-check" type="button">Sound check</button>
+          </div>
+          <p class="preset-help" id="sound-check-status" role="status" aria-live="polite"></p>
+        </div>
+
+        <!-- Fade In -->
+        <div class="form-group">
+          <label class="form-label">Fade In</label>
+          <div class="stepper-row">
+            <span class="stepper-label">Gradually increase volume</span>
+            <div class="stepper-group">
+              <button class="stepper-btn" data-stepper="fade-in" data-dir="-1" type="button" aria-label="Decrease fade in">−</button>
+              <span class="stepper-val" id="fade-in-display" aria-live="polite">5 min</span>
+              <button class="stepper-btn" data-stepper="fade-in" data-dir="1" type="button" aria-label="Increase fade in">+</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fade Out -->
+        <div class="form-group">
+          <label class="form-label">Fade Out</label>
+          <div class="stepper-row">
+            <span class="stepper-label">Gradually lower volume</span>
+            <div class="stepper-group">
+              <button class="stepper-btn" data-stepper="fade-out" data-dir="-1" type="button" aria-label="Decrease fade out">−</button>
+              <span class="stepper-val" id="fade-out-display" aria-live="polite">1 min</span>
+              <button class="stepper-btn" data-stepper="fade-out" data-dir="1" type="button" aria-label="Increase fade out">+</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="toggle-option" for="f-fade-curve">
+            <input type="checkbox" id="f-fade-curve">
+            <span>Gentle sunrise fade curve (slower quiet start)</span>
+          </label>
+          <label class="toggle-option" for="f-shuffle" id="shuffle-option">
+            <input type="checkbox" id="f-shuffle">
+            <span>Shuffle NAS playlist / folder on start</span>
+          </label>
         </div>
       </div>
 
@@ -302,27 +444,42 @@
     </div>
 
     <div class="thumb-bar">
-      <button class="btn-save" id="btn-save" disabled>Save Schedule</button>
+      <div class="save-stack">
+        <p class="save-hint" id="save-hint" role="status" aria-live="polite"></p>
+        <button class="btn-save" id="btn-save" disabled>Save Schedule</button>
+      </div>
     </div>
   </div>
 
   <div id="view-stations" class="view">
     <div class="header">
-      <button class="header-back" id="btn-stations-back" type="button">‹ <span id="stations-back-label">Speakers</span></button>
+      <button class="header-back" id="btn-stations-back" type="button"><span aria-hidden="true">‹</span> <span id="stations-back-label">Speakers</span></button>
       <h1 class="header-title" id="stations-title" tabindex="-1">Stations</h1>
     </div>
     <div class="scroll-body stations-body">
       <p class="preset-help">Your radio library is separate from the six speaker buttons. Saving a station does not start playback or change any preset.</p>
-      <label class="form-label" for="stations-speaker">Play on</label>
-      <select class="form-input" id="stations-speaker" aria-describedby="stations-speaker-help"></select>
-      <p class="preset-help" id="stations-speaker-help">Choose a speaker to play a station or prepare its schedule.</p>
+      <div class="form-card">
+        <label class="form-label" for="stations-speaker">Play on</label>
+        <select class="form-input" id="stations-speaker" aria-describedby="stations-speaker-help"></select>
+        <p class="preset-help" id="stations-speaker-help">Choose a speaker to play a station or prepare its schedule.</p>
+        <button class="preset-action" id="stations-refresh" type="button">Refresh stations</button>
+      </div>
       <p id="stations-message" role="status" aria-live="polite" aria-atomic="true"></p>
-      <button class="preset-action" id="stations-refresh" type="button">Refresh stations</button>
       <div id="stations-confirmation" class="preset-confirmation" hidden>
         <p id="stations-confirm-text" class="preset-help"></p>
         <div id="stations-listening-volume" hidden>
           <label class="form-label" for="stations-volume">Listening volume</label>
-          <input class="form-input" id="stations-volume" type="number" min="0" max="100" step="1" inputmode="numeric" aria-describedby="stations-volume-help">
+          <div class="stations-volume-readout" id="stations-volume-readout">
+            <span id="stations-volume-current"></span>
+            <span id="stations-volume-target"></span>
+          </div>
+          <div class="slider-row">
+            <span class="room-control-icon" aria-hidden="true" title="Listening volume">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </span>
+            <input type="range" id="stations-volume-slider" min="0" max="100" value="15" aria-label="Target listening volume" aria-valuetext="15%">
+            <input class="form-input music-vol-num" id="stations-volume" type="number" min="0" max="100" step="1" inputmode="numeric" aria-describedby="stations-volume-help">
+          </div>
           <p class="preset-help" id="stations-volume-help"></p>
         </div>
         <label id="stations-direct-risk" class="preset-help" hidden>
@@ -361,23 +518,61 @@
     <div class="scroll-body" id="music-body">
       <div class="music-destinations"><button class="preset-action" id="music-radio" type="button">Radio</button><button class="preset-action" id="music-libraries" type="button">Music Libraries</button></div>
       <p id="music-message" role="status" aria-live="polite"></p>
+      <section id="music-recent" class="music-recent" hidden aria-label="Recent folders">
+        <div class="section-label">Recently browsed</div>
+        <div id="music-recent-list" class="music-recent-list"></div>
+      </section>
       <div id="music-library-list"></div>
       <button class="preset-action" id="music-add-library" type="button">Add Library</button>
       <section id="music-discovery" hidden aria-label="Add Library">
         <h2>Add Library</h2><p class="preset-help">Choose a library found by your speakers, then the speaker to add it to. Music files are never changed.</p>
-        <div id="music-discovered"></div><button class="preset-action" id="music-search-again" type="button">Search Again</button>
+        <div id="music-discovered"></div>
+        <div id="music-discovery-help" class="nas-guide-card" hidden>
+          <h3>No NAS found yet</h3>
+          <ol class="nas-guide-steps">
+            <li>Turn on <strong>Media Server / DLNA</strong> on your NAS (such as Synology Media Server or MiniDLNA).</li>
+            <li>Verify your NAS and Bose speakers are on the <strong>same home network</strong>.</li>
+            <li>Make sure at least one speaker is powered on or in standby, then tap <strong>Search Again</strong>.</li>
+          </ol>
+        </div>
+        <button class="preset-action" id="music-search-again" type="button">Search Again</button>
       </section>
       <section id="music-browser" hidden>
         <button class="preset-action" id="music-back" type="button">Back</button>
-        <p id="music-path" class="preset-help"></p><h2 id="music-collection-name"></h2>
-        <div id="music-items"></div><button class="preset-action" id="music-more" type="button" hidden>Load more</button>
-        <button class="preset-action" id="music-retry" type="button" hidden>Retry</button>
+        <nav aria-label="Folder path"><div id="music-path" class="music-breadcrumbs"></div></nav>
+        <div class="music-browser-head">
+          <h2 id="music-collection-name"></h2>
+          <p id="music-count" class="preset-help" role="status" aria-live="polite"></p>
+        </div>
+        <div id="music-filter-bar" class="music-filter-bar" hidden>
+          <label class="visually-hidden" for="music-filter">Filter this folder</label>
+          <input class="form-input" id="music-filter" type="search" placeholder="Filter this folder…" autocomplete="off">
+          <button class="preset-action" id="music-filter-clear" type="button" hidden>Clear</button>
+        </div>
+        <p id="music-track-hint" class="preset-help" hidden>Tracks are shown for reference. Tap Play or Schedule below to play this album or folder.</p>
+        <div id="music-items"></div>
+        <div class="music-paging-actions">
+          <button class="preset-action" id="music-more" type="button" hidden>Load more</button>
+          <button class="preset-action" id="music-load-all" type="button" hidden>Load all remaining</button>
+          <button class="preset-action" id="music-retry" type="button" hidden>Retry</button>
+        </div>
       </section>
       <section class="music-review" id="music-review" hidden>
         <h2 id="music-review-title"></h2><p id="music-review-text"></p>
         <label class="form-label" for="music-target">Speaker</label><select class="form-input" id="music-target"></select>
         <div id="music-slots" hidden><label class="form-label" for="music-slot">Speaker button</label><select class="form-input" id="music-slot"></select></div>
-        <div id="music-volume-field" hidden><label class="form-label" for="music-volume">Listening volume</label><input class="form-input" id="music-volume" type="number" min="0" max="100" step="1" value="10"></div>
+        <div id="music-volume-field" hidden>
+          <label class="form-label" for="music-volume">Listening volume</label>
+          <div class="slider-row">
+            <input type="range" id="music-volume-slider" min="0" max="100" value="10" aria-label="Listening volume slider">
+            <input class="form-input music-vol-num" id="music-volume" type="number" min="0" max="100" step="1" value="10">
+          </div>
+          <div class="music-vol-presets" role="group" aria-label="Quick volume presets">
+            <button class="preset-action" type="button" data-music-vol="10">Quiet 10</button>
+            <button class="preset-action" type="button" data-music-vol="20">Morning 20</button>
+            <button class="preset-action" type="button" data-music-vol="35">Room 35</button>
+          </div>
+        </div>
         <button class="preset-action" id="music-review-confirm" type="button">Continue</button><button class="preset-action" id="music-review-cancel" type="button">Cancel</button>
       </section>
       <section id="music-session" hidden><p id="music-session-status" role="status" aria-live="polite"></p><button class="preset-action" id="music-session-check" type="button">Check playback</button><button class="preset-action" id="music-session-stop" type="button">Stop</button></section>
@@ -387,27 +582,39 @@
       <p id="music-actions-label"></p><div><button class="preset-action" id="music-play" type="button">Play</button><button class="preset-action" id="music-schedule" type="button">Schedule</button><button class="preset-action" id="music-assign" type="button">Assign</button></div><p id="music-actions-help" class="preset-help"></p>
     </section>
   </div>
-  <nav class="phone-dock" aria-label="Main navigation"><button id="dock-speakers" type="button" aria-current="page">Speakers</button><button id="dock-music" type="button">Music</button></nav>
+  </main>
+  <nav class="phone-dock" aria-label="Main navigation">
+    <button id="dock-speakers" type="button" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6"/></svg>
+      <span>Speakers</span>
+    </button>
+    <button id="dock-music" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      <span>Music</span>
+    </button>
+  </nav>
 </div><!-- #app -->
 
 <!-- ─── Overlays / Sheets ──────────────────────────────────────────── -->
 
 <!-- More menu (per schedule) -->
 <div class="overlay" id="overlay-more">
-  <div class="sheet">
-    <div class="sheet-handle"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="more-sheet-name" tabindex="-1">
+    <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-title" id="more-sheet-name"></div>
     <div class="sheet-sub" id="run-now-help">Run Now can replace current audio, even when this schedule is paused. Acceptance does not confirm playback.</div>
-    <button class="sheet-btn sheet-btn-confirm" id="sheet-btn-trigger" aria-describedby="run-now-help">▶ Run Now</button>
-    <button class="sheet-btn sheet-btn-danger" id="sheet-btn-delete">🗑 Delete Schedule</button>
+    <button class="sheet-btn sheet-btn-confirm" id="sheet-btn-trigger" aria-describedby="run-now-help"><span aria-hidden="true">▶</span> Run Now</button>
+    <button class="sheet-btn sheet-btn-more" id="sheet-btn-duplicate" type="button"><span aria-hidden="true">⧉</span> Duplicate Schedule</button>
+    <button class="sheet-btn sheet-btn-danger" id="sheet-btn-delete"><span aria-hidden="true">🗑</span> Delete Schedule</button>
+    <button class="sheet-btn sheet-btn-cancel" id="sheet-btn-more-cancel" type="button">Cancel</button>
   </div>
 </div>
 
 <!-- Delete confirm -->
 <div class="overlay" id="overlay-delete">
-  <div class="sheet">
-    <div class="sheet-handle"></div>
-    <div class="sheet-title">Remove schedule?</div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="delete-sheet-title" tabindex="-1">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-title" id="delete-sheet-title">Remove schedule?</div>
     <div class="sheet-sub" id="delete-sub"></div>
     <button class="sheet-btn sheet-btn-danger" id="sheet-btn-confirm-delete">Yes, Delete</button>
     <button class="sheet-btn sheet-btn-cancel" id="sheet-btn-delete-cancel">Cancel</button>
@@ -416,12 +623,26 @@
 
 <!-- Turn Off All confirm -->
 <div class="overlay" id="overlay-all-off">
-  <div class="sheet">
-    <div class="sheet-handle"></div>
-    <div class="sheet-title">Turn off all speakers?</div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="all-off-sheet-title" tabindex="-1">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-title" id="all-off-sheet-title">Turn off all speakers?</div>
     <div class="sheet-sub">This sends a power signal to every speaker that is currently active.</div>
     <button class="sheet-btn sheet-btn-danger" id="sheet-btn-confirm-all-off">Turn Off All</button>
     <button class="sheet-btn sheet-btn-cancel" id="sheet-btn-all-off-cancel">Cancel</button>
+  </div>
+</div>
+
+<!-- App Options / Backup & Restore -->
+<div class="overlay" id="overlay-backup">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="backup-sheet-title" tabindex="-1">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-title" id="backup-sheet-title">Backup &amp; Restore</div>
+    <div class="sheet-sub">Export your schedules and radio stations to a JSON file, or restore a saved backup.</div>
+    <button class="sheet-btn sheet-btn-confirm" id="btn-backup-export" type="button">Export backup (.json)</button>
+    <button class="sheet-btn sheet-btn-more" id="btn-backup-restore" type="button">Restore backup</button>
+    <input id="backup-file-input" type="file" accept=".json,application/json" hidden>
+    <p class="sheet-sub backup-sheet-status" id="backup-status" role="status" aria-live="polite"></p>
+    <button class="sheet-btn sheet-btn-cancel" id="sheet-btn-backup-cancel" type="button">Close</button>
   </div>
 </div>
 
@@ -451,7 +672,66 @@ let latestOperation = null;
 let activeView = 'hub';
 let playbackRefreshTimer = null;
 let playbackRefreshGeneration = 0;
+let stationNames = {};
 const pendingRuns = new Set();
+
+/* ─── Theme Preference (Night Sanctuary) ─────────────────────────── */
+const THEME_STORAGE_KEY = 'wisp-theme';
+let currentThemePref = 'auto';
+
+function resolveIsDarkTheme(pref) {
+  if (pref === 'dark') return true;
+  if (pref === 'light') return false;
+  try {
+    return !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  } catch {
+    return false;
+  }
+}
+
+function applyThemePreference(pref, { persist = true } = {}) {
+  const normalized = (pref === 'light' || pref === 'dark' || pref === 'auto') ? pref : 'auto';
+  currentThemePref = normalized;
+  const effectiveTheme = resolveIsDarkTheme(normalized) ? 'dark' : 'light';
+  try {
+    const root = document.documentElement;
+    if (root) {
+      if (normalized === 'auto') root.removeAttribute?.('data-theme');
+      else root.setAttribute?.('data-theme', normalized);
+    }
+    const meta = document.querySelector?.('meta[name="theme-color"]');
+    if (meta) meta.setAttribute?.('content', effectiveTheme === 'dark' ? '#161513' : '#F8F5F0');
+    if (persist && typeof localStorage !== 'undefined' && localStorage?.setItem) {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    }
+  } catch { /* ignore storage/DOM errors in restricted environments */ }
+  document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(btn => {
+    const active = btn.dataset?.themeChoice === effectiveTheme;
+    btn.classList?.toggle('active', active);
+    btn.setAttribute?.('aria-pressed', String(active));
+  });
+}
+
+function initThemePreference() {
+  let saved = 'auto';
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage?.getItem) {
+      saved = localStorage.getItem(THEME_STORAGE_KEY) || 'auto';
+    }
+  } catch { saved = 'auto'; }
+  applyThemePreference(saved, { persist: false });
+  document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(btn => {
+    btn.addEventListener('click', () => applyThemePreference(btn.dataset?.themeChoice || 'auto'));
+  });
+  try {
+    const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    mq?.addEventListener?.('change', () => {
+      if (currentThemePref === 'auto') applyThemePreference('auto', { persist: false });
+    });
+  } catch { /* ignore */ }
+}
+
+initThemePreference();
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -493,6 +773,7 @@ function showView(name) {
   playbackRefreshGeneration += 1;
   Object.values(views).forEach(v => v.classList.remove('active'));
   views[name].classList.add('active');
+  views[name].querySelector?.('h1[tabindex="-1"]')?.focus?.();
   if (name === 'speaker' && currentSpeaker) refreshPlayback(currentSpeaker);
 }
 
@@ -507,11 +788,40 @@ function toast(msg) {
 }
 
 /* ─── Overlay helpers ────────────────────────────────────────────── */
-function showOverlay(id)  { document.getElementById(id).classList.add('show'); }
-function hideOverlay(id)  { document.getElementById(id).classList.remove('show'); }
+let lastOverlayTrigger = null;
+function showOverlay(id) {
+  const overlay = document.getElementById(id);
+  if (!overlay) return;
+  if (document.activeElement && typeof document.activeElement.focus === 'function') {
+    lastOverlayTrigger = document.activeElement;
+  }
+  overlay.classList.add('show');
+  const appRoot = document.getElementById('app');
+  if (appRoot) appRoot.inert = true;
+  const sheet = overlay.querySelector?.('.sheet');
+  sheet?.focus?.();
+}
+function hideOverlay(id) {
+  const overlay = document.getElementById(id);
+  if (overlay) overlay.classList.remove('show');
+  const anyOpen = Array.from(document.querySelectorAll('.overlay')).some(o => o.classList?.contains?.('show'));
+  if (!anyOpen) {
+    const appRoot = document.getElementById('app');
+    if (appRoot) appRoot.inert = false;
+    lastOverlayTrigger?.focus?.();
+    lastOverlayTrigger = null;
+  }
+}
 function closeAllOverlays() {
   document.querySelectorAll('.overlay').forEach(o => o.classList.remove('show'));
+  const appRoot = document.getElementById('app');
+  if (appRoot) appRoot.inert = false;
+  lastOverlayTrigger?.focus?.();
+  lastOverlayTrigger = null;
 }
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeAllOverlays();
+});
 
 /* ─── Auto-name from on-time ─────────────────────────────────────── */
 function nameFromTime(timeStr) {
@@ -532,6 +842,52 @@ function fetchWithTimeout(url, timeoutMs = 3500) {
 
 function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/* ─── Up Next Home Glance ────────────────────────────────────────── */
+const HUB_DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const HUB_DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function parseTimeMinutes(value) {
+  if (typeof value !== 'string' || !/^\d{1,2}:\d{2}$/.test(value)) return null;
+  const [h, m] = value.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function computeNextScheduleOccurrence(schedules, now = new Date()) {
+  if (!Array.isArray(schedules) || !schedules.length) {
+    return { kind: 'empty', text: 'No active routines' };
+  }
+  const active = schedules.filter(s => s && !s.paused && Array.isArray(s.days) && s.days.length && parseTimeMinutes(s.on_time) !== null);
+  if (!active.length) {
+    return { kind: 'paused', text: 'Paused' };
+  }
+  const nowDay = now.getDay();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let best = null;
+  for (const sched of active) {
+    const onMin = parseTimeMinutes(sched.on_time);
+    for (const day of sched.days) {
+      const targetDay = HUB_DAY_NAMES.indexOf(String(day).toLowerCase());
+      if (targetDay === -1) continue;
+      let deltaDays = (targetDay - nowDay + 7) % 7;
+      if (deltaDays === 0 && onMin <= nowMin) deltaDays = 7;
+      const deltaMinutes = deltaDays * 1440 + (onMin - nowMin);
+      if (!best || deltaMinutes < best.deltaMinutes) {
+        best = { deltaMinutes, deltaDays, targetDay, name: sched.name, time: sched.on_time };
+      }
+    }
+  }
+  if (!best) return { kind: 'empty', text: 'No active routines' };
+  const dayLabel = best.deltaDays === 0 ? 'Today' : best.deltaDays === 1 ? 'Tomorrow' : HUB_DAY_SHORT[best.targetDay];
+  return {
+    kind: 'next',
+    name: best.name,
+    dayLabel,
+    time: best.time,
+    text: `Next: ${best.name} · ${dayLabel} ${best.time}`,
+  };
 }
 
 /* ─── SCREEN 1: HUB ──────────────────────────────────────────────── */
@@ -573,6 +929,7 @@ async function loadHub(forceRefresh = false) {
       discoveredSpeakers.push({name, ip: null});
     }
   });
+  updateVacationBar();
 
   // Update greeting with count
   const hours = new Date().getHours();
@@ -595,17 +952,20 @@ async function loadHub(forceRefresh = false) {
   // Render cards immediately (status loads lazily)
   discoveredSpeakers.forEach(sp => {
     const scheds = allSchedules[sp.name] || [];
-    const card = document.createElement('div');
+    const nextInfo = computeNextScheduleOccurrence(scheds);
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'speaker-card';
     card.id = `card-${sp.name}`;
     card.innerHTML = `
-      <div class="status-dot off" id="dot-${escapeHtml(sp.name)}"></div>
-      <div class="speaker-info">
-        <div class="speaker-name">${escapeHtml(sp.name)}</div>
-        <div class="speaker-status" id="status-${escapeHtml(sp.name)}">Checking…</div>
-        <div class="schedule-badge ${scheds.length ? '' : 'empty'}">${scheds.length} schedule${scheds.length === 1 ? '' : 's'}</div>
-      </div>
-      <span class="chevron"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>`;
+      <span class="status-dot off" id="dot-${escapeHtml(sp.name)}" aria-hidden="true"></span>
+      <span class="speaker-info">
+        <span class="speaker-name">${escapeHtml(sp.name)}</span>
+        <span class="speaker-status" id="status-${escapeHtml(sp.name)}">Checking…</span>
+        <span class="speaker-next ${nextInfo.kind === 'next' ? 'has-next' : ''}" id="next-${escapeHtml(sp.name)}">${escapeHtml(nextInfo.text)}</span>
+        <span class="schedule-badge ${scheds.length ? '' : 'empty'}">${scheds.length} schedule${scheds.length === 1 ? '' : 's'}</span>
+      </span>
+      <span class="chevron" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>`;
     card.addEventListener('click', () => openSpeaker(sp.name));
     list.appendChild(card);
     fetchSpeakerStatus(sp.name);
@@ -651,7 +1011,165 @@ async function fetchSpeakerStatus(speakerName) {
   }
 }
 
+function updateVacationBar() {
+  const bar = document.getElementById('hub-vacation-bar');
+  const statusEl = document.getElementById('hub-vacation-status');
+  const pauseBtn = document.getElementById('btn-pause-all');
+  const resumeBtn = document.getElementById('btn-resume-all');
+  if (!bar || !statusEl || !pauseBtn || !resumeBtn) return;
+  const flat = Object.values(allSchedules || {}).flat().filter(Boolean);
+  if (!flat.length) { bar.hidden = true; return; }
+  const activeCount = flat.filter(s => !s.paused).length;
+  const resumableCount = flat.filter(s => s.paused && !s.review_reason).length;
+  bar.hidden = false;
+  pauseBtn.hidden = activeCount === 0;
+  resumeBtn.hidden = resumableCount === 0;
+  statusEl.textContent = activeCount > 0
+    ? `${activeCount} active schedule${activeCount === 1 ? '' : 's'}${resumableCount ? ` · ${resumableCount} paused` : ''}`
+    : `All ${resumableCount || flat.length} schedule${flat.length === 1 ? '' : 's'} paused`;
+}
+
+document.getElementById('btn-pause-all')?.addEventListener('click', async () => {
+  try {
+    const res = await requestJson('/api/schedules/pause-all', { method: 'POST' });
+    toast(`Paused ${res.paused_count || 0} active schedule(s)`);
+    loadHub();
+  } catch (err) { toast(err.message || 'Could not pause schedules'); }
+});
+
+document.getElementById('btn-resume-all')?.addEventListener('click', async () => {
+  try {
+    const res = await requestJson('/api/schedules/resume-all', { method: 'POST' });
+    const note = res.skipped_review ? ` (${res.skipped_review} kept paused for review)` : '';
+    toast(`Resumed ${res.resumed_count || 0} schedule(s)${note}`);
+    loadHub();
+  } catch (err) { toast(err.message || 'Could not resume schedules'); }
+});
+
+document.getElementById('btn-app-options')?.addEventListener('click', () => showOverlay('overlay-backup'));
+document.getElementById('sheet-btn-backup-cancel')?.addEventListener('click', () => hideOverlay('overlay-backup'));
+
+document.getElementById('btn-backup-export')?.addEventListener('click', async () => {
+  const statusEl = document.getElementById('backup-status');
+  try {
+    const bundle = await requestJson('/api/backup');
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wisp-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (statusEl) statusEl.textContent = 'Backup downloaded.';
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message || 'Backup export failed.';
+  }
+});
+
+document.getElementById('btn-backup-restore')?.addEventListener('click', () => {
+  document.getElementById('backup-file-input')?.click?.();
+});
+
+document.getElementById('backup-file-input')?.addEventListener('change', async e => {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  const statusEl = document.getElementById('backup-status');
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const count = Object.values(parsed.schedules || {}).flat().length;
+    const stationCount = Array.isArray(parsed.stations) ? parsed.stations.length : 0;
+    if (!window.confirm(`Restore ${count} schedule(s) and import up to ${stationCount} station(s)? Current schedules will be replaced.`)) return;
+    const result = await requestJson('/api/backup/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parsed),
+    });
+    if (statusEl) statusEl.textContent = `Restored ${result.schedules_restored} schedule(s), imported ${result.stations_restored} station(s).`;
+    toast('Backup restored');
+    loadHub();
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message || 'Backup restore failed.';
+    toast(err.message || 'Could not restore backup');
+  } finally {
+    if (e.target) e.target.value = '';
+  }
+});
+
 /* ─── SCREEN 2: SPEAKER DETAIL ───────────────────────────────────── */
+let detailVolTimer = null;
+
+function renderNowPlaying(data) {
+  const playIcon = document.getElementById('icon-transport-play');
+  const pauseIcon = document.getElementById('icon-transport-pause');
+  const playBtn = document.getElementById('btn-transport-play');
+  const isPlaying = data?.status === 'Playing';
+  if (playIcon) playIcon.hidden = isPlaying;
+  if (pauseIcon) pauseIcon.hidden = !isPlaying;
+  if (playBtn) {
+    const label = isPlaying ? 'Pause' : 'Play';
+    playBtn.setAttribute?.('aria-label', label);
+    playBtn.setAttribute?.('title', label);
+  }
+  const card = document.getElementById('detail-now-playing');
+  const artEl = document.getElementById('detail-now-playing-art');
+  const fallbackEl = document.getElementById('detail-now-playing-fallback');
+  const trackEl = document.getElementById('detail-now-playing-track');
+  const artistEl = document.getElementById('detail-now-playing-artist');
+  const stationEl = document.getElementById('detail-now-playing-station');
+  if (!card) return;
+  const hasContent = !!(data && data.source && data.source !== 'STANDBY' &&
+    (data.track || data.artist || data.station_name || data.art || data.status === 'Playing'));
+  if (!hasContent) {
+    card.hidden = true;
+    if (artEl) { artEl.hidden = true; artEl.removeAttribute?.('src'); artEl.src = ''; }
+    if (fallbackEl) fallbackEl.hidden = false;
+    if (trackEl) trackEl.textContent = '';
+    if (artistEl) { artistEl.textContent = ''; artistEl.hidden = true; }
+    if (stationEl) { stationEl.textContent = ''; stationEl.hidden = true; }
+    return;
+  }
+  const primary = data.track || data.station_name || data.source || '';
+  const artist = data.artist || '';
+  const stationOrSource = (data.station_name && data.station_name !== primary)
+    ? data.station_name
+    : (data.source && data.source !== primary ? data.source : '');
+  if (trackEl) trackEl.textContent = primary;
+  if (artistEl) {
+    artistEl.textContent = artist;
+    artistEl.hidden = !artist;
+  }
+  if (stationEl) {
+    stationEl.textContent = stationOrSource;
+    stationEl.hidden = !stationOrSource;
+  }
+  const artUrl = typeof data.art === 'string' && /^https?:\/\//i.test(data.art.trim()) ? data.art.trim() : '';
+  if (artEl && fallbackEl) {
+    if (artUrl) {
+      artEl.src = artUrl;
+      artEl.hidden = false;
+      fallbackEl.hidden = true;
+    } else {
+      artEl.hidden = true;
+      artEl.removeAttribute?.('src');
+      artEl.src = '';
+      fallbackEl.hidden = false;
+    }
+  }
+  card.hidden = false;
+}
+
+document.getElementById('detail-now-playing-art')?.addEventListener('error', () => {
+  const artEl = document.getElementById('detail-now-playing-art');
+  const fallbackEl = document.getElementById('detail-now-playing-fallback');
+  if (artEl) {
+    artEl.hidden = true;
+    artEl.removeAttribute?.('src');
+    artEl.src = '';
+  }
+  if (fallbackEl) fallbackEl.hidden = false;
+});
+
 async function openSpeaker(name) {
   currentSpeaker = name;
   latestOperation = null;
@@ -659,10 +1177,16 @@ async function openSpeaker(name) {
   currentSchedules = [];
   document.getElementById('detail-speaker-name').textContent = name;
   document.getElementById('detail-speaker-status').textContent = 'Checking…';
+  const zonePill = document.getElementById('detail-zone-pill');
+  if (zonePill) { zonePill.hidden = true; zonePill.textContent = ''; }
+  const detailStations = document.getElementById('detail-stations');
+  if (detailStations) { detailStations.replaceChildren?.(); detailStations.hidden = true; }
+  renderNowPlaying(null);
   renderOperation(null);
   showView('speaker');
   loadSchedules();
   refreshDetailStatus(name);
+  refreshRoomControls(name);
 }
 
 async function refreshDetailStatus(name) {
@@ -675,12 +1199,329 @@ async function refreshDetailStatus(name) {
      if (data.source && data.source !== 'STANDBY') {
        display += ` · ${data.source}`;
        if (data.track) display += ` · ${data.track}${data.artist ? ` / ${data.artist}` : ''}`;
+       else if (data.station_name) display += ` · ${data.station_name}`;
      }
      document.getElementById('detail-speaker-status').textContent = display;
+     renderNowPlaying(data);
+     if (data.volume != null) {
+       const slider = document.getElementById('detail-volume');
+       const label = document.getElementById('detail-vol-display');
+       if (slider) {
+         slider.value = String(data.volume);
+         syncSliderVisual('detail-volume');
+       }
+       if (label) label.textContent = String(data.volume);
+     }
   } catch {
-     if (name === currentSpeaker) document.getElementById('detail-speaker-status').textContent = 'Unavailable';
+     if (name === currentSpeaker) {
+       document.getElementById('detail-speaker-status').textContent = 'Unavailable';
+       renderNowPlaying(null);
+     }
   }
 }
+
+async function playDetailStation(speaker, station, btn) {
+  if (!speaker || !station?.id || btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    const options = await requestJson(`/api/${encodeURIComponent(speaker)}/stations/${encodeURIComponent(station.id)}/listening-options`);
+    if (options.available !== true || !options.speaker_id) {
+      toast(options.reason || 'Radio unavailable for this speaker');
+      return;
+    }
+    const rawVol = document.getElementById('detail-volume')?.value;
+    const parsedVol = rawVol !== undefined && rawVol !== '' ? Number(rawVol) : NaN;
+    const volume = Number.isInteger(parsedVol) && parsedVol >= 0 && parsedVol <= 100
+      ? parsedVol
+      : (Number.isInteger(options.volume) && options.volume >= 0 && options.volume <= 100 ? options.volume : 15);
+    const result = await requestJson(`/api/${encodeURIComponent(speaker)}/stations/${encodeURIComponent(station.id)}/play`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, volume, speaker_id: options.speaker_id }),
+    });
+    if (speaker === currentSpeaker) {
+      playbackRefreshGeneration += 1;
+      latestOperation = result.operation || null;
+      renderOperation(latestOperation);
+      toast(`Starting ${station.name} on ${speaker}…`);
+      refreshPlayback(speaker);
+    }
+  } catch (err) {
+    toast(err.message || 'Could not start radio station');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderDetailStations(name, stations) {
+  const box = document.getElementById('detail-stations');
+  if (!box) return;
+  box.replaceChildren();
+  const valid = (stations || []).filter(s => s && s.id && s.name && !s.draft && !s.removed);
+  if (!valid.length) {
+    box.hidden = true;
+    return;
+  }
+  valid.forEach(station => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'quick-station-btn';
+    btn.setAttribute?.('aria-label', `Play radio ${station.name}`);
+    if (typeof document.createElementNS === 'function') {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', '12'); c.setAttribute('cy', '12'); c.setAttribute('r', '2');
+      const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p1.setAttribute('d', 'M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14');
+      svg.append(c, p1);
+      const label = document.createElement('span');
+      label.textContent = station.name;
+      btn.append(svg, label);
+    } else {
+      btn.textContent = station.name;
+    }
+    btn.addEventListener('click', () => playDetailStation(name, station, btn));
+    box.append(btn);
+  });
+  box.hidden = false;
+}
+
+async function refreshRoomControls(name) {
+  if (name !== currentSpeaker) return;
+  const base = `/api/${encodeURIComponent(name)}`;
+  const [favRes, stationsRes, sleepRes, zoneRes, audioRes] = await Promise.allSettled([
+    fetchWithTimeout(`${base}/favorites`).then(r => r.ok ? r.json() : null),
+    fetchWithTimeout('/api/stations').then(r => r.ok ? r.json() : null),
+    fetchWithTimeout(`${base}/sleep-timer`).then(r => r.ok ? r.json() : null),
+    fetchWithTimeout(`${base}/zone`).then(r => r.ok ? r.json() : null),
+    fetchWithTimeout(`${base}/audio-mode`).then(r => r.ok ? r.json() : null),
+  ]);
+  if (name !== currentSpeaker) return;
+
+  const presetsBox = document.getElementById('detail-presets');
+  if (presetsBox && favRes.status === 'fulfilled' && favRes.value?.presets) {
+    presetsBox.replaceChildren();
+    favRes.value.presets.forEach(p => {
+      if (!p.name || p.name === 'Empty') return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `quick-preset-btn${p.eol_cloud_warning ? ' is-eol' : ''}`;
+      btn.textContent = `${p.slot} · ${p.name}`;
+      if (p.eol_cloud_warning) {
+        const badge = document.createElement('span');
+        badge.className = 'preset-eol-badge';
+        badge.textContent = 'Cloud EOL';
+        btn.append(' ', badge);
+      }
+      btn.addEventListener('click', async () => {
+        try {
+          await requestJson(`${base}/preset/${p.slot}`, { method: 'POST' });
+          toast(`Sent Preset ${p.slot} (${p.name}) to ${name}`);
+          setTimeout(() => refreshDetailStatus(name), 1200);
+        } catch (err) { toast(err.message || 'Could not start preset'); }
+      });
+      presetsBox.append(btn);
+    });
+  }
+
+  renderDetailStations(name, stationsRes.status === 'fulfilled' ? (stationsRes.value?.stations || []) : []);
+
+  if (sleepRes.status === 'fulfilled' && sleepRes.value) {
+    renderSleepTimer(sleepRes.value);
+  }
+  if (zoneRes.status === 'fulfilled' && zoneRes.value) {
+    renderZonePanel(name, zoneRes.value);
+  } else {
+    renderZonePanel(name, { members: [] });
+  }
+  const audioBlock = document.getElementById('audio-mode-block');
+  if (audioBlock) {
+    const info = audioRes.status === 'fulfilled' ? audioRes.value : null;
+    if (info && info.supported) {
+      audioBlock.hidden = false;
+      document.querySelectorAll('.audio-mode-btn').forEach(btn => {
+        btn.setAttribute?.('aria-pressed', String(btn.dataset?.audioMode === info.audiomode));
+      });
+    } else {
+      audioBlock.hidden = true;
+    }
+  }
+}
+
+function renderSleepTimer(state) {
+  const statusEl = document.getElementById('detail-sleep-status');
+  const offBtn = document.getElementById('btn-sleep-off');
+  const activeMin = state?.active ? state.minutes : null;
+  document.querySelectorAll('.sleep-pill[data-sleep-min]').forEach(btn => {
+    btn.classList?.toggle('active', Number(btn.dataset?.sleepMin) === activeMin);
+  });
+  if (offBtn) offBtn.hidden = !state?.active;
+  if (statusEl) {
+    if (state?.active) {
+      const minsLeft = Math.max(1, Math.ceil((state.remaining_seconds || (state.minutes * 60)) / 60));
+      statusEl.textContent = `Off in ~${minsLeft} min`;
+    } else {
+      statusEl.textContent = '';
+    }
+  }
+}
+
+function renderZonePanel(speaker, zone) {
+  const box = document.getElementById('zone-member-list');
+  const statusEl = document.getElementById('zone-status');
+  if (!box) return;
+  box.replaceChildren();
+  const activeIds = new Set((zone?.members || []).map(m => m.device_id));
+  const others = (discoveredSpeakers || []).filter(sp => sp.name && sp.name !== speaker);
+  if (!others.length) {
+    const empty = document.createElement('p');
+    empty.className = 'preset-help';
+    empty.textContent = 'No other speakers discovered to group.';
+    box.append(empty);
+  } else {
+    others.forEach(sp => {
+      const label = document.createElement('label');
+      label.className = 'zone-member-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = sp.name;
+      cb.checked = !!(sp.device_id && activeIds.has(sp.device_id));
+      const span = document.createElement('span');
+      span.textContent = sp.name;
+      label.append(cb, span);
+      box.append(label);
+    });
+  }
+  const names = (zone?.members || []).map(m => m.name).filter(Boolean);
+  if (statusEl) {
+    statusEl.textContent = names.length > 1 ? `Grouped: ${names.join(' + ')}` : '';
+  }
+  const zonePill = document.getElementById('detail-zone-pill');
+  if (zonePill) {
+    if (names.length > 1) {
+      zonePill.textContent = `Grouped · ${names.join(' + ')}`;
+      zonePill.hidden = false;
+    } else {
+      zonePill.textContent = '';
+      zonePill.hidden = true;
+    }
+  }
+}
+
+[['btn-transport-prev', 'prev'], ['btn-transport-play', 'play_pause'], ['btn-transport-next', 'next'], ['btn-transport-mute', 'mute']].forEach(([id, action]) => {
+  document.getElementById(id)?.addEventListener('click', async () => {
+    const speaker = currentSpeaker;
+    if (!speaker) return;
+    try {
+      await requestJson(`/api/${encodeURIComponent(speaker)}/transport`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      toast(`Sent ${action.replace('_', ' / ')} command`);
+      setTimeout(() => refreshDetailStatus(speaker), 700);
+    } catch (err) { toast(err.message || 'Transport command unconfirmed'); }
+  });
+});
+
+document.getElementById('detail-volume')?.addEventListener('input', e => {
+  const val = e.target.value;
+  const label = document.getElementById('detail-vol-display');
+  if (label) label.textContent = val;
+  syncSliderVisual('detail-volume');
+  const speaker = currentSpeaker;
+  if (!speaker) return;
+  clearTimeout(detailVolTimer);
+  detailVolTimer = setTimeout(async () => {
+    try {
+      await requestJson(`/api/${encodeURIComponent(speaker)}/volume`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ volume: Number(val) }),
+      });
+    } catch (err) { toast(err.message || 'Volume command failed'); }
+  }, 180);
+});
+
+document.querySelectorAll('.sleep-pill[data-sleep-min]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const speaker = currentSpeaker;
+    const minutes = Number(btn.dataset?.sleepMin);
+    if (!speaker || !minutes) return;
+    try {
+      const state = await requestJson(`/api/${encodeURIComponent(speaker)}/sleep-timer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minutes, fade_out_seconds: 120 }),
+      });
+      renderSleepTimer(state);
+      toast(`Sleep timer set for ${minutes} min`);
+    } catch (err) { toast(err.message || 'Could not set sleep timer'); }
+  });
+});
+
+document.getElementById('btn-sleep-off')?.addEventListener('click', async () => {
+  const speaker = currentSpeaker;
+  if (!speaker) return;
+  try {
+    const state = await requestJson(`/api/${encodeURIComponent(speaker)}/sleep-timer`, { method: 'DELETE' });
+    renderSleepTimer(state);
+    toast('Sleep timer cancelled');
+  } catch (err) { toast(err.message || 'Could not cancel sleep timer'); }
+});
+
+document.getElementById('btn-zone-apply')?.addEventListener('click', async () => {
+  const speaker = currentSpeaker;
+  if (!speaker) return;
+  const checked = [...(document.getElementById('zone-member-list')?.querySelectorAll?.('input[type="checkbox"]:checked') || [])]
+    .map(cb => cb.value);
+  try {
+    await requestJson(`/api/${encodeURIComponent(speaker)}/zone`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ members: checked }),
+    });
+    toast(checked.length ? `Grouped ${checked.length + 1} speakers` : 'Ungrouped speakers');
+    refreshRoomControls(speaker);
+  } catch (err) { toast(err.message || 'Could not update group'); }
+});
+
+document.getElementById('btn-zone-disband')?.addEventListener('click', async () => {
+  const speaker = currentSpeaker;
+  if (!speaker) return;
+  try {
+    await requestJson(`/api/${encodeURIComponent(speaker)}/zone`, { method: 'DELETE' });
+    toast('Group dissolved');
+    refreshRoomControls(speaker);
+  } catch (err) { toast(err.message || 'Could not ungroup'); }
+});
+
+document.querySelectorAll('.audio-mode-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const speaker = currentSpeaker;
+    const mode = btn.dataset?.audioMode;
+    if (!speaker || !mode) return;
+    try {
+      await requestJson(`/api/${encodeURIComponent(speaker)}/audio-mode`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode }),
+      });
+      document.querySelectorAll('.audio-mode-btn').forEach(item => {
+        item.setAttribute?.('aria-pressed', String(item === btn));
+      });
+      const st = document.getElementById('audio-mode-status');
+      if (st) st.textContent = `Audio profile set to ${btn.textContent}.`;
+    } catch (err) { toast(err.message || 'Could not set audio mode'); }
+  });
+});
 
 function operationIsActive(operation) {
   return !!operation && operation.terminal === false;
@@ -760,9 +1601,11 @@ function runtimeTime(value, zone) {
   if (!value) return null;
   let when = value;
   try {
-    if (zone && Number.isFinite(new Date(value).getTime())) when = new Date(value).toLocaleString(undefined, {
-      timeZone: zone, dateStyle: 'medium', timeStyle: 'short',
-    });
+    if (Number.isFinite(new Date(value).getTime())) {
+      const options = { dateStyle: 'medium', timeStyle: 'short' };
+      if (zone && (zone.includes('/') || zone === 'UTC')) options.timeZone = zone;
+      when = new Date(value).toLocaleString(undefined, options);
+    }
   } catch { /* Keep the server's offset-bearing timestamp if the zone is unsupported. */ }
   return when;
 }
@@ -857,6 +1700,13 @@ async function loadSchedules() {
     currentSchedules = [];
   }
   renderSchedules();
+  if (currentSchedules.some(s => s.station_id && !stationNames[s.station_id])) {
+    requestJson('/api/stations').then(res => {
+      if (name !== currentSpeaker) return;
+      (res.stations || []).forEach(st => { if (st.id && st.name) stationNames[st.id] = st.name; });
+      renderSchedules();
+    }).catch(() => {});
+  }
 }
 
 function renderSchedules() {
@@ -875,7 +1725,7 @@ function renderSchedules() {
     const isPaused = !!s.paused;
     const days = formatDays(s.days || []);
     const vol  = s.volume != null ? `Vol ${s.volume}` : '';
-    const pre  = s.collection ? (s.collection.content?.name || 'Music library collection') : s.station_id ? 'Saved station' : s.preset  != null ? `Preset ${s.preset}` : (s.source || '');
+    const pre  = s.collection ? (s.collection.content?.name || 'Music library collection') : s.station_id ? (stationNames[s.station_id] || 'Saved station') : s.preset  != null ? `Preset ${s.preset}` : (s.source || '');
     const meta = [days, `${s.on_time}–${s.off_time}`, vol, pre].filter(Boolean).join(' · ');
 
     const card = document.createElement('div');
@@ -900,7 +1750,7 @@ function renderSchedules() {
                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
                Pause
              </button>`}
-        <button class="btn-more" aria-label="More options for ${escapeHtml(s.name)}">···</button>
+        <button class="btn-more" type="button" aria-label="More options for ${escapeHtml(s.name)}"><span aria-hidden="true">···</span></button>
       </div>`;
 
     card.querySelector('.schedule-runtime').dataset.runtimeSchedule = s.name;
@@ -1023,6 +1873,13 @@ document.getElementById('btn-cancel-operation').addEventListener('click', async 
   finally { button.disabled = false; }
 });
 
+document.getElementById('sheet-btn-duplicate')?.addEventListener('click', () => {
+  const targetName = moreTargetSchedule;
+  const source = currentSchedules.find(s => s.name === targetName);
+  hideOverlay('overlay-more');
+  if (source) openForm(source, { duplicate: true });
+});
+
 document.getElementById('sheet-btn-delete').addEventListener('click', () => {
   hideOverlay('overlay-more');
   document.getElementById('delete-sub').textContent = `"${moreTargetSchedule}" will be permanently removed.`;
@@ -1032,13 +1889,15 @@ document.getElementById('sheet-btn-delete').addEventListener('click', () => {
 document.getElementById('sheet-btn-confirm-delete').addEventListener('click', async () => {
   hideOverlay('overlay-delete');
   try {
-    await fetch(`/api/${encodeURIComponent(currentSpeaker)}/schedules/${encodeURIComponent(moreTargetSchedule)}`, {method:'DELETE'});
+    const res = await fetch(`/api/${encodeURIComponent(currentSpeaker)}/schedules/${encodeURIComponent(moreTargetSchedule)}`, {method:'DELETE'});
+    if (!res.ok) throw new Error('Delete failed');
     currentSchedules = currentSchedules.filter(s => s.name !== moreTargetSchedule);
     renderSchedules();
     toast('Schedule deleted');
   } catch { toast('Could not delete schedule'); }
 });
 document.getElementById('sheet-btn-delete-cancel').addEventListener('click', () => hideOverlay('overlay-delete'));
+document.getElementById('sheet-btn-more-cancel').addEventListener('click', () => hideOverlay('overlay-more'));
 
 /* ─── Power (single) ─────────────────────────────────────────────── */
 document.getElementById('btn-power-speaker').addEventListener('click', async () => {
@@ -1077,42 +1936,191 @@ document.getElementById('sheet-btn-confirm-all-off').addEventListener('click', a
 });
 
 /* ─── SCREEN 3: ADD/EDIT SCHEDULE ────────────────────────────────── */
+const SCHEDULE_STARTERS = {
+  morning: {
+    name: 'Morning Wake-Up',
+    on_time: '06:30',
+    off_time: '07:30',
+    days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+    volume: 12,
+    fadeIn: 5,
+    fadeOut: 1,
+    fadeCurve: 'gentle',
+  },
+  evening: {
+    name: 'Evening Wind-Down',
+    on_time: '20:30',
+    off_time: '22:00',
+    days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
+    volume: 10,
+    fadeIn: 1,
+    fadeOut: 3,
+    fadeCurve: 'gentle',
+  },
+  weekend: {
+    name: 'Weekend Slow Start',
+    on_time: '08:30',
+    off_time: '10:30',
+    days: ['saturday', 'sunday'],
+    volume: 14,
+    fadeIn: 5,
+    fadeOut: 2,
+    fadeCurve: 'gentle',
+  },
+};
+
+function buildDuplicateScheduleName(baseName, schedules = []) {
+  const existing = new Set((schedules || []).map(s => String(s?.name || '').trim().toLowerCase()));
+  const clean = String(baseName || 'Routine').trim() || 'Routine';
+  for (let n = 1; n <= 99; n += 1) {
+    const suffix = n === 1 ? ' (Copy)' : ` (Copy ${n})`;
+    const maxBase = Math.max(1, 60 - suffix.length);
+    const candidate = `${clean.slice(0, maxBase).trimEnd()}${suffix}`;
+    if (!existing.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${clean.slice(0, 53).trimEnd()} (Copy)`;
+}
+
+function applyStarterTemplate(key) {
+  const tpl = SCHEDULE_STARTERS[key];
+  if (!tpl) return;
+  nameAutoManaged = false;
+  document.getElementById('f-name').value = tpl.name;
+  document.getElementById('f-on').value = tpl.on_time;
+  document.getElementById('f-off').value = tpl.off_time;
+  document.getElementById('f-volume').value = String(tpl.volume);
+  document.getElementById('vol-display').textContent = String(tpl.volume);
+  syncVolumeSlider();
+  fadeIn = tpl.fadeIn;
+  fadeOut = tpl.fadeOut;
+  document.getElementById('fade-in-display').textContent = fadeIn === 0 ? 'Off' : `${fadeIn} min`;
+  document.getElementById('fade-out-display').textContent = fadeOut === 0 ? 'Off' : `${fadeOut} min`;
+  const curveEl = document.getElementById('f-fade-curve');
+  if (curveEl) curveEl.checked = tpl.fadeCurve === 'gentle';
+  document.querySelectorAll('.day-chip').forEach(c => {
+    const active = tpl.days.includes(c.dataset?.day);
+    c.classList?.toggle('active', active);
+    c.setAttribute?.('aria-pressed', String(active));
+  });
+  updateQuickChips(tpl.days);
+  document.querySelectorAll('.starter-chip').forEach(c => {
+    const active = c.dataset?.starter === key;
+    c.classList?.toggle('active', active);
+    c.setAttribute?.('aria-pressed', String(active));
+  });
+  validateForm();
+}
+
+document.querySelectorAll('.starter-chip[data-starter]').forEach(btn => {
+  btn.addEventListener('click', () => applyStarterTemplate(btn.dataset?.starter));
+});
+
+function scheduleWeekIntervals(sched) {
+  if (!sched || !Array.isArray(sched.days) || !sched.days.length) return [];
+  const onMin = parseTimeMinutes(sched.on_time);
+  const offMin = parseTimeMinutes(sched.off_time);
+  if (onMin === null || offMin === null) return [];
+  let dur = offMin - onMin;
+  if (dur <= 0) dur += 1440;
+  const intervals = [];
+  for (const day of sched.days) {
+    const idx = HUB_DAY_NAMES.indexOf(String(day).toLowerCase());
+    if (idx === -1) continue;
+    const start = idx * 1440 + onMin;
+    const end = start + dur;
+    if (end <= 10080) {
+      intervals.push([start, end]);
+    } else {
+      intervals.push([start, 10080]);
+      intervals.push([0, end - 10080]);
+    }
+  }
+  return intervals;
+}
+
+function findScheduleOverlaps(candidate, existingSchedules, excludeName = null) {
+  const candIntervals = scheduleWeekIntervals(candidate);
+  if (!candIntervals.length || !Array.isArray(existingSchedules)) return [];
+  const overlaps = [];
+  for (const sched of existingSchedules) {
+    if (!sched || sched.paused || (excludeName && sched.name === excludeName)) continue;
+    const otherIntervals = scheduleWeekIntervals(sched);
+    const hits = candIntervals.some(([a1, a2]) => otherIntervals.some(([b1, b2]) => a1 < b2 && b1 < a2));
+    if (hits) overlaps.push(sched);
+  }
+  return overlaps;
+}
+
+function updateOverlapWarning() {
+  const notice = document.getElementById('schedule-overlap-warning');
+  if (!notice) return;
+  const onTime = document.getElementById('f-on')?.value;
+  const offTime = document.getElementById('f-off')?.value;
+  const days = [...document.querySelectorAll('.day-chip.active')].map(c => c.dataset?.day).filter(Boolean);
+  const overlaps = findScheduleOverlaps(
+    { on_time: onTime, off_time: offTime, days },
+    currentSchedules,
+    editingSchedule ? editingSchedule.name : null,
+  );
+  if (!overlaps.length) {
+    notice.textContent = '';
+    notice.hidden = true;
+    return;
+  }
+  const names = overlaps.map(s => `“${s.name}” (${s.on_time}–${s.off_time})`).join(', ');
+  notice.textContent = `Heads up: overlaps with ${names} on this room.`;
+  notice.hidden = false;
+}
+
 function openAddForm() {
   openForm();
 }
 
-function openForm(data = null) {
-  editingSchedule = data;
-  editingOrigin = data ? {speaker:currentSpeaker,speaker_id:data.speaker_id || data.collection?.speaker_id,collection:data.collection ? JSON.parse(JSON.stringify(data.collection)) : null} : null;
+function openForm(data = null, options = {}) {
+  const isDuplicate = !!(data && options.duplicate);
+  editingSchedule = isDuplicate ? null : data;
+  editingOrigin = (!isDuplicate && data) ? {speaker:currentSpeaker,speaker_id:data.speaker_id || data.collection?.speaker_id,collection:data.collection ? JSON.parse(JSON.stringify(data.collection)) : null} : null;
   nameAutoManaged = !data;
-  
+
+  const startersBox = document.getElementById('schedule-starters');
+  if (startersBox) startersBox.hidden = !!data;
+  document.querySelectorAll('.starter-chip').forEach(c => {
+    c.classList?.remove('active');
+    c.setAttribute?.('aria-pressed', 'false');
+  });
+
   const title = document.getElementById('form-title');
   const btn   = document.getElementById('btn-save');
   
   if (data) {
-    title.textContent = 'Edit Schedule';
-    btn.textContent   = 'Update Schedule';
+    title.textContent = isDuplicate ? 'Add Schedule' : 'Edit Schedule';
+    btn.textContent   = isDuplicate ? 'Save Schedule' : 'Update Schedule';
     
-    document.getElementById('f-name').value   = data.name;
+    document.getElementById('f-name').value   = isDuplicate ? buildDuplicateScheduleName(data.name, currentSchedules) : data.name;
     document.getElementById('f-on').value     = data.on_time;
     document.getElementById('f-off').value    = data.off_time;
     document.getElementById('f-volume').value = data.volume;
     document.getElementById('vol-display').textContent = data.volume;
+    syncVolumeSlider();
     
     fadeIn  = (data.fade_in_duration ?? 300) / 60;
     fadeOut = (data.fade_out_duration ?? 60) / 60;
-    document.getElementById('fade-in-display').textContent  = `${fadeIn} min`;
-    document.getElementById('fade-out-display').textContent = `${fadeOut} min`;
+    document.getElementById('fade-in-display').textContent  = fadeIn === 0 ? 'Off' : `${fadeIn} min`;
+    document.getElementById('fade-out-display').textContent = fadeOut === 0 ? 'Off' : `${fadeOut} min`;
 
     // Days
     const days = data.days || [];
     document.querySelectorAll('.day-chip').forEach(c => {
-      c.classList.toggle('active', days.includes(c.dataset.day));
+      const active = days.includes(c.dataset.day);
+      c.classList.toggle('active', active);
+      c.setAttribute?.('aria-pressed', String(active));
     });
     updateQuickChips(days);
 
     // Preset / AUX
     setSelectedPreset(data.source === 'AUX' ? 'AUX' : (data.preset || 1));
+    if (document.getElementById('f-fade-curve')) document.getElementById('f-fade-curve').checked = data.fade_curve === 'gentle';
+    if (document.getElementById('f-shuffle')) document.getElementById('f-shuffle').checked = !!data.shuffle;
 
   } else {
     title.textContent = 'Add Schedule';
@@ -1122,6 +2130,7 @@ function openForm(data = null) {
     document.getElementById('f-off').value    = '07:30';
     document.getElementById('f-volume').value = '10';
     document.getElementById('vol-display').textContent = '10';
+    syncVolumeSlider();
     document.getElementById('f-name').value   = nameFromTime('06:15');
     
     fadeIn  = 5;
@@ -1132,15 +2141,23 @@ function openForm(data = null) {
     // Weekdays default
     const defaultDays = ['monday','tuesday','wednesday','thursday','friday'];
     document.querySelectorAll('.day-chip').forEach(c => {
-      c.classList.toggle('active', defaultDays.includes(c.dataset.day));
+      const active = defaultDays.includes(c.dataset.day);
+      c.classList.toggle('active', active);
+      c.setAttribute?.('aria-pressed', String(active));
     });
     updateQuickChips(defaultDays);
 
     // Preset default
     setSelectedPreset(1);
+    if (document.getElementById('f-fade-curve')) document.getElementById('f-fade-curve').checked = false;
+    if (document.getElementById('f-shuffle')) document.getElementById('f-shuffle').checked = false;
   }
 
-  collectionChoice = data?.collection || null;
+  const scStatus = document.getElementById('sound-check-status');
+  if (scStatus) scStatus.textContent = '';
+  populateFormPresetNames(currentSpeaker);
+
+  collectionChoice = data?.collection ? JSON.parse(JSON.stringify(data.collection)) : null;
   collectionReady = false;
   changingMusic = false;
   renderCollectionChoice();
@@ -1157,18 +2174,25 @@ function updateQuickChips(days) {
   const isWeekdays = days.length === 5 && days.every(d => !['saturday','sunday'].includes(d));
   const isWeekends = days.length === 2 && days.every(d => ['saturday','sunday'].includes(d));
   const isAll      = days.length === 7;
+  const activeMap  = { weekdays: isWeekdays, weekends: isWeekends, all: isAll };
 
-  document.querySelectorAll('.chip-quick').forEach(c => c.classList.remove('active'));
-  if (isWeekdays) document.querySelector('[data-quick="weekdays"]').classList.add('active');
-  if (isWeekends) document.querySelector('[data-quick="weekends"]').classList.add('active');
-  if (isAll)      document.querySelector('[data-quick="all"]').classList.add('active');
+  document.querySelectorAll('.chip-quick').forEach(c => {
+    const active = !!activeMap[c.dataset?.quick];
+    c.classList.toggle('active', active);
+    c.setAttribute?.('aria-pressed', String(active));
+  });
 }
 
 /* Day chips */
 document.querySelectorAll('.day-chip').forEach(chip => {
   chip.addEventListener('click', () => {
-    chip.classList.toggle('active');
-    document.querySelectorAll('.chip-quick').forEach(c => c.classList.remove('active'));
+    const active = !chip.classList.contains?.('active');
+    chip.classList.toggle('active', active);
+    chip.setAttribute?.('aria-pressed', String(active));
+    document.querySelectorAll('.chip-quick').forEach(c => {
+      c.classList.remove('active');
+      c.setAttribute?.('aria-pressed', 'false');
+    });
     validateForm();
   });
 });
@@ -1180,12 +2204,15 @@ document.querySelectorAll('.chip-quick').forEach(btn => {
     document.querySelectorAll('.day-chip').forEach(c => {
       const d = c.dataset.day;
       const isWeekday = !['saturday','sunday'].includes(d);
-      if (q === 'all')      c.classList.add('active');
-      else if (q === 'weekdays')  c.classList.toggle('active', isWeekday);
-      else if (q === 'weekends')  c.classList.toggle('active', !isWeekday);
+      const active = q === 'all' ? true : q === 'weekdays' ? isWeekday : !isWeekday;
+      c.classList.toggle('active', active);
+      c.setAttribute?.('aria-pressed', String(active));
     });
-    document.querySelectorAll('.chip-quick').forEach(c => c.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('.chip-quick').forEach(c => {
+      const active = c === btn;
+      c.classList.toggle('active', active);
+      c.setAttribute?.('aria-pressed', String(active));
+    });
     validateForm();
   });
 });
@@ -1204,9 +2231,76 @@ document.getElementById('f-name').addEventListener('input', () => {
 });
 
 /* Volume slider */
+function syncSliderVisual(id) {
+  const slider = document.getElementById(id);
+  if (!slider) return;
+  slider.setAttribute?.('aria-valuetext', `${slider.value || 0}%`);
+  if (!slider.style || typeof slider.style.setProperty !== 'function') return;
+  slider.style.setProperty('--attr-min', slider.min || '0');
+  slider.style.setProperty('--attr-max', slider.max || '100');
+  slider.style.setProperty('--control-value', slider.value || '0');
+}
+function syncVolumeSlider() {
+  syncSliderVisual('f-volume');
+}
+syncVolumeSlider();
 document.getElementById('f-volume').addEventListener('input', e => {
   document.getElementById('vol-display').textContent = e.target.value;
+  syncVolumeSlider();
 });
+
+document.getElementById('btn-sound-check')?.addEventListener('click', async () => {
+  const speaker = currentSpeaker;
+  const vol = parseInt(document.getElementById('f-volume')?.value || '10', 10);
+  const statusEl = document.getElementById('sound-check-status');
+  if (!speaker) return;
+  try {
+    await requestJson(`/api/${encodeURIComponent(speaker)}/volume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ volume: vol }),
+    });
+    if (statusEl) statusEl.textContent = `Volume check ${vol}% sent to ${speaker}.`;
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message || 'Could not reach speaker.';
+  }
+});
+
+function populateFormPresetNames(speaker) {
+  if (!speaker) return;
+  fetchWithTimeout(`/api/${encodeURIComponent(speaker)}/favorites`)
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if (!data?.presets) return;
+      document.querySelectorAll('.preset-pill').forEach(pill => {
+        const slot = Number(pill.dataset?.preset);
+        const entry = data.presets.find(p => p.slot === slot);
+        if (!entry) return;
+        const label = entry.name && entry.name !== 'Empty' ? `${slot} · ${entry.name}` : String(slot);
+        pill.textContent = label;
+        pill.setAttribute?.('aria-label', `Button ${slot}: ${entry.name || 'Empty'}`);
+      });
+    })
+    .catch(() => {});
+}
+
+function updateTimingPreview() {
+  const preview = document.getElementById('timing-preview');
+  const onVal = document.getElementById('f-on')?.value;
+  const offVal = document.getElementById('f-off')?.value;
+  if (!preview || !onVal || !offVal) return;
+  const [oh, om] = onVal.split(':').map(Number);
+  const [fh, fm] = offVal.split(':').map(Number);
+  if (!Number.isFinite(oh) || !Number.isFinite(fh)) return;
+  let playMins = (fh * 60 + fm) - (oh * 60 + om);
+  if (playMins <= 0) playMins += 24 * 60;
+  const ph = Math.floor(playMins / 60);
+  const pm = playMins % 60;
+  const durStr = ph ? (pm ? `${ph}h ${pm}m` : `${ph}h`) : `${pm}m`;
+  const stopTotal = (fh * 60 + fm + Math.round(fadeOut)) % (24 * 60);
+  const stopStr = `${String(Math.floor(stopTotal / 60)).padStart(2, '0')}:${String(stopTotal % 60).padStart(2, '0')}`;
+  preview.textContent = `Plays ${durStr} · intended off at ${stopStr} (${fadeOut === 0 ? 'immediate off' : `after ${fadeOut} min fade-out`}).`;
+}
 
 /* Preset pills */
 document.querySelectorAll('.preset-pill').forEach(pill => {
@@ -1227,6 +2321,7 @@ document.querySelectorAll('.stepper-btn').forEach(btn => {
     } else {
       fadeOut = Math.max(0, Math.min(30, fadeOut + dir));
       document.getElementById('fade-out-display').textContent = fadeOut === 0 ? 'Off' : `${fadeOut} min`;
+      updateTimingPreview();
     }
   });
 });
@@ -1263,14 +2358,27 @@ function validateForm() {
   const onTime  = document.getElementById('f-on').value;
   const offTime = document.getElementById('f-off').value;
   const days    = [...document.querySelectorAll('.day-chip.active')];
-  const ok = name.length > 0 && onTime && offTime && days.length > 0 && hasScheduleSource();
+  const hasMusic = hasScheduleSource();
+  const ok = name.length > 0 && onTime && offTime && days.length > 0 && hasMusic;
   document.getElementById('btn-save').disabled = !ok;
+  updateTimingPreview();
+  updateOverlapWarning();
+  const hint = document.getElementById('save-hint');
+  if (hint) {
+    if (!name.length) hint.textContent = 'Enter a schedule name to enable Save.';
+    else if (!days.length) hint.textContent = 'Select at least one day to enable Save.';
+    else if (!onTime || !offTime) hint.textContent = 'Choose on and fade-out times to enable Save.';
+    else if (!hasMusic) hint.textContent = 'Choose what to play to enable Save.';
+    else hint.textContent = '';
+  }
 }
 
 /* Save */
 document.getElementById('btn-save').addEventListener('click', async () => {
   const btn = document.getElementById('btn-save');
+  if (btn.disabled) return;
   if (!hasScheduleSource()) { validateForm(); return; }
+  btn.disabled = true;
   const name    = document.getElementById('f-name').value.trim();
   const onTime  = document.getElementById('f-on').value;
   const offTime = document.getElementById('f-off').value;
@@ -1291,6 +2399,8 @@ document.getElementById('btn-save').addEventListener('click', async () => {
     volume,
     fade_in_duration:  fadeIn  * 60,
     fade_out_duration: fadeOut * 60,
+    fade_curve: document.getElementById('f-fade-curve')?.checked ? 'gentle' : 'linear',
+    shuffle: !!document.getElementById('f-shuffle')?.checked,
     paused: editingSchedule ? editingSchedule.paused : false,
     review_token: editingSchedule?.review_token,
   };
@@ -1313,8 +2423,8 @@ document.getElementById('btn-save').addEventListener('click', async () => {
     }
   } catch { toast('Network error'); }
   finally {
-    btn.disabled = false;
     btn.textContent = editingSchedule ? 'Update Schedule' : 'Save Schedule';
+    validateForm();
   }
 });
 

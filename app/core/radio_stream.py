@@ -69,19 +69,27 @@ class _Connection(http.client.HTTPConnection):
     """Close the connected socket at the absolute budget, including slow headers."""
     def __init__(self, host: str, *, deadline: float):
         self.deadline = deadline
+        self.transport: socket.socket | None = None
         self.timer: threading.Timer | None = None
+        self._close_lock = threading.Lock()
         super().__init__(host, 80, timeout=min(2, max(.001, deadline - time.monotonic())))
 
     def connect(self) -> None:
         super().connect()
-        sock = self.sock
+        self.transport = self.sock
         def expire() -> None:
+            with self._close_lock:
+                sock = self.transport
+                self.transport = None
             if sock is not None:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
-                sock.close()
+                try:
+                    sock.close()
+                except OSError:
+                    pass
         self.timer = threading.Timer(max(0, self.deadline - time.monotonic()), expire)
         self.timer.daemon = True
         self.timer.start()
@@ -89,6 +97,8 @@ class _Connection(http.client.HTTPConnection):
     def finish(self) -> None:
         if self.timer is not None:
             self.timer.cancel()
+        with self._close_lock:
+            self.transport = None
         super().close()
 
 

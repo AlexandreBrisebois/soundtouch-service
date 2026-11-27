@@ -165,8 +165,7 @@ def run(op: playback.Operation, saved_url: str) -> None:
     # Includes stream qualification, preflight and cleanup. Never extend on retries.
     op['deadline'] = time.monotonic() + 60
     selected = False
-    op['outcome']['physical_stop_may_be_needed'] = False
-    op['outcome']['warning'] = WARNING
+    playback.update_outcome(op, physical_stop_may_be_needed=False, warning=WARNING)
     try:
         url = radio_stream.resolve(saved_url)
         initial, initial_volume = _idle(op), _volume(op)
@@ -184,7 +183,7 @@ def run(op: playback.Operation, saved_url: str) -> None:
             if _idle(op) != initial or _volume(op) != initial_volume or not playback.current(op):
                 raise TestError('direct_preflight_changed')
             selected = True  # A failed request might still have reached the speaker.
-            op['outcome']['physical_stop_may_be_needed'] = True
+            playback.update_outcome(op, physical_stop_may_be_needed=True)
             _soap(_address(op), 'SetAVTransportURI', playback._budget(op, 2),
                   CurrentURI=url, CurrentURIMetaData='')
             return True
@@ -219,7 +218,7 @@ def run(op: playback.Operation, saved_url: str) -> None:
                    and end['state'] == 'STOPPED' and end['bose_state'] == 'STOP_STATE')
         if not inactive and not stopped:
             raise TestError('direct_stop_readback_unknown')
-        op['outcome']['physical_stop_may_be_needed'] = False
+        playback.update_outcome(op, physical_stop_may_be_needed=False)
         playback.finish(op, 'completed', 'direct_stop_acknowledged_source_inactive' if inactive
                         else 'direct_stopped_verified')
     except TestError as error:

@@ -6,6 +6,7 @@ import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any, Callable, cast
+from urllib.parse import urlparse
 from zeroconf import ServiceBrowser, Zeroconf
 from app.core import status
 from app.core.constants import (
@@ -150,11 +151,85 @@ def _configured_devices(ips: list[str]) -> list[dict[str, str]]:
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
 
+
+def _is_private_ipv4(ip: str) -> bool:
+    """Return True for private RFC1918 LAN IPv4 addresses only."""
+    try:
+        address = ipaddress.IPv4Address(ip.strip())
+    except (ipaddress.AddressValueError, AttributeError):
+        return False
+    networks = (
+        ipaddress.IPv4Network("10.0.0.0/8"),
+        ipaddress.IPv4Network("172.16.0.0/12"),
+        ipaddress.IPv4Network("192.168.0.0/16"),
+    )
+    return any(address in network for network in networks)
+
+
+def discover_ssdp_ips(timeout: float = 2.0) -> set[str]:
+    """Fallback UPnP/SSDP M-SEARCH probe returning candidate private LAN IPs."""
+    if timeout <= 0:
+        return set()
+    query = (
+        "M-SEARCH * HTTP/1.1\r\n"
+        "HOST: 239.255.255.250:1900\r\n"
+        'MAN: "ssdp:discover"\r\n'
+        "MX: 2\r\n"
+        "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n"
+        "\r\n"
+    ).encode("ascii")
+    ips: set[str] = set()
+    sock: socket.socket | None = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        sock.settimeout(min(0.5, timeout))
+        sock.sendto(query, ("239.255.255.250", 1900))
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                data, addr = sock.recvfrom(4096)
+            except TimeoutError:
+                break
+            except socket.timeout:
+                break
+            host = ""
+            for line in data.decode("utf-8", errors="ignore").splitlines():
+                if line.lower().startswith("location:"):
+                    parsed = urlparse(line.split(":", 1)[1].strip())
+                    if parsed.hostname:
+                        host = parsed.hostname
+                    break
+            if not host and isinstance(addr, tuple) and addr:
+                host = str(addr[0])
+            if host and _is_private_ipv4(host):
+                ips.add(host)
+                if len(ips) >= 16:
+                    break
+    except OSError as exc:
+        logger.debug("SSDP fallback discovery unavailable (%s)", type(exc).__name__)
+        return set()
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+    return ips
+
+
+def _ssdp_fallback_devices(timeout: float = 2.0) -> list[dict[str, str]]:
+    """Probe SSDP MediaRenderer responders on SoundTouch HTTP /info."""
+    candidate_ips = sorted(discover_ssdp_ips(timeout=timeout))
+    if not candidate_ips:
+        return []
+    return _configured_devices(candidate_ips)
+
+
 def discover_systems(timeout: float = DISCOVERY_SCAN_TIMEOUT_SECONDS) -> list[dict[str, str]]:
     """Scan mDNS, then enrich names/IPs with bounded read-only /info identities.
 
-    An empty device_id means identity could not be verified, not a new identity.
-    Duplicate names remain visible so callers can request an explicit device ID.
+    Falls back to SSDP discovery when mDNS returns no speakers.
     """
     ips = configured_speaker_ips(os.getenv("WISP_SPEAKER_IPS", ""))
     # Explicit addresses avoid Desktop's multicast boundary. Every refresh still
@@ -168,7 +243,10 @@ def discover_systems(timeout: float = DISCOVERY_SCAN_TIMEOUT_SECONDS) -> list[di
         time.sleep(timeout)
     finally:
         zeroconf.close()
-    return _with_device_ids(listener.devices)
+    found = _with_device_ids(listener.devices)
+    if not found:
+        found = _ssdp_fallback_devices(timeout=min(2.0, max(0.5, float(timeout))))
+    return found
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
@@ -286,6 +364,22 @@ def _cached_resolution(name: str, device_id: str | None) -> tuple[dict[str, str]
             if device is not None and device["device_id"] in _ambiguous_ids:
                 device, ambiguous = None, True
         return (dict(device) if device is not None else None), ambiguous
+
+
+def invalidate_device(name: str, device_id: str | None = None) -> None:
+    """Drop stale cached entries for a speaker so the next lookup refreshes."""
+    with _cache_lock:
+        if name:
+            _device_cache.pop(name, None)
+            _devices_by_name.pop(name, None)
+            _ambiguous_names.discard(name)
+        if device_id:
+            _devices_by_id.pop(device_id, None)
+            _ambiguous_ids.discard(device_id)
+        _cached_devices[:] = [
+            entry for entry in _cached_devices
+            if entry.get("name") != name and (not device_id or entry.get("device_id") != device_id)
+        ]
 
 
 def resolve_device(name: str, device_id: str | None = None) -> dict[str, str] | None:

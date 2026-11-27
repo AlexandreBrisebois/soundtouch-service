@@ -452,3 +452,350 @@ await pending;
 assert.equal(discoveredSpeakers.length,0);
 assert.equal(activeView,'stations');
 """)
+
+
+def test_dark_mode_tokens_and_theme_preference_persistence():
+    css = (TEMPLATE.parents[1] / "static" / "styles.css").read_text(encoding="utf-8")
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert "@media (prefers-color-scheme: dark)" in css
+    assert ':root[data-theme="dark"]' in css
+    assert ':root[data-theme="light"]' in css
+    assert "--bg:          #161513;" in css
+    assert "--surface:     #211F1C;" in css
+    assert "--on-primary-dk: #111917;" in css
+    assert 'id="theme-switcher"' in html
+    assert 'data-theme-choice="auto"' not in html
+    assert 'data-theme-choice="light"' in html
+    assert 'data-theme-choice="dark"' in html
+    assert 'aria-label="Light mode"' in html
+    assert 'aria-label="Dark mode"' in html
+    assert "localStorage.getItem('wisp-theme')" in html
+    run_ui_checks(r"""
+      const store = {};
+      const attrs = {};
+      globalThis.localStorage = {
+        getItem: k => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+      };
+      document.documentElement = {
+        setAttribute: (k, v) => { attrs[k] = v; },
+        removeAttribute: k => { delete attrs[k]; },
+      };
+      const metaTheme = element('meta-theme-color');
+      document.querySelector = sel => (sel === 'meta[name="theme-color"]' ? metaTheme : null);
+      window.matchMedia = () => ({ matches: true, addEventListener() {} });
+      const themeBtns = ['light', 'dark'].map(choice => ({
+        dataset: { themeChoice: choice },
+        classes: new Set(),
+        classList: {
+          toggle(name, on) { on ? this.owner.classes.add(name) : this.owner.classes.delete(name); },
+          contains(name) { return this.owner.classes.has(name); },
+          owner: null,
+        },
+        setAttribute(k, v) { this[k] = v; },
+        addEventListener() {},
+      }));
+      themeBtns.forEach(b => { b.classList.owner = b; });
+      document.querySelectorAll = sel => (sel === '.theme-btn[data-theme-choice]' ? themeBtns : []);
+
+      applyThemePreference('dark');
+      assert.equal(attrs['data-theme'], 'dark');
+      assert.equal(metaTheme.content, '#161513');
+      assert.equal(store['wisp-theme'], 'dark');
+      assert.equal(themeBtns[0]['aria-pressed'], 'false');
+      assert.equal(themeBtns[1]['aria-pressed'], 'true');
+
+      applyThemePreference('light');
+      assert.equal(attrs['data-theme'], 'light');
+      assert.equal(metaTheme.content, '#F8F5F0');
+      assert.equal(store['wisp-theme'], 'light');
+      assert.equal(themeBtns[0]['aria-pressed'], 'true');
+      assert.equal(themeBtns[1]['aria-pressed'], 'false');
+
+      applyThemePreference('auto');
+      assert.equal('data-theme' in attrs, false);
+      assert.equal(metaTheme.content, '#161513');
+      assert.equal(store['wisp-theme'], 'auto');
+      assert.equal(themeBtns[0]['aria-pressed'], 'false');
+      assert.equal(themeBtns[1]['aria-pressed'], 'true');
+    """)
+
+
+def test_duplicate_schedule_and_starter_templates():
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert 'id="sheet-btn-duplicate"' in html
+    assert 'id="schedule-starters"' in html
+    assert 'data-starter="morning"' in html
+    assert 'data-starter="evening"' in html
+    assert 'data-starter="weekend"' in html
+    run_ui_checks(r"""
+      assert.equal(
+        buildDuplicateScheduleName('Morning Routine', [
+          { name: 'Morning Routine' },
+          { name: 'Morning Routine (Copy)' },
+        ]),
+        'Morning Routine (Copy 2)'
+      );
+      const longCopy = buildDuplicateScheduleName('A'.repeat(60), []);
+      assert.ok(longCopy.length <= 60);
+      assert.ok(longCopy.endsWith('(Copy)'));
+
+      const dayNodes = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => {
+        const node = element('day-' + d);
+        node.dataset = { day: d };
+        return node;
+      });
+      document.querySelectorAll = sel => {
+        if (sel === '.day-chip') return dayNodes;
+        if (sel === '.day-chip.active') return dayNodes.filter(n => n.classList.contains('active'));
+        return [];
+      };
+      window.wispPresets = { loadSchedule: () => {}, onViewChange: () => {} };
+      window.wispStations = { loadSchedule: () => {}, onViewChange: () => {} };
+
+      currentSpeaker = 'Kitchen';
+      currentSchedules = [{
+        name: 'Morning Routine',
+        on_time: '06:15',
+        off_time: '07:30',
+        days: ['monday', 'tuesday'],
+        volume: 15,
+        fade_in_duration: 300,
+        fade_out_duration: 60,
+        fade_curve: 'gentle',
+        shuffle: true,
+        preset: 2,
+      }];
+      moreTargetSchedule = 'Morning Routine';
+      await element('sheet-btn-duplicate').listeners.click();
+      assert.equal(editingSchedule, null);
+      assert.equal(element('form-title').textContent, 'Add Schedule');
+      assert.equal(element('btn-save').textContent, 'Save Schedule');
+      assert.equal(element('f-name').value, 'Morning Routine (Copy)');
+      assert.equal(element('f-on').value, '06:15');
+      assert.equal(element('f-off').value, '07:30');
+      assert.equal(Number(element('f-volume').value), 15);
+      assert.equal(element('f-fade-curve').checked, true);
+      assert.equal(element('f-shuffle').checked, true);
+      assert.equal(element('schedule-starters').hidden, true);
+
+      const submitted = [];
+      fetch = async (url, opts) => {
+        submitted.push({ url, body: JSON.parse(opts.body) });
+        return { ok: true };
+      };
+      await element('btn-save').listeners.click();
+      assert.equal(submitted.length, 1);
+      assert.equal(submitted[0].body.name, 'Morning Routine (Copy)');
+      assert.equal(submitted[0].body.previous_name, null);
+      assert.equal(submitted[0].body.fade_curve, 'gentle');
+      assert.equal(submitted[0].body.shuffle, true);
+
+      openForm();
+      assert.equal(element('schedule-starters').hidden, false);
+      applyStarterTemplate('evening');
+      assert.equal(element('f-name').value, 'Evening Wind-Down');
+      assert.equal(element('f-on').value, '20:30');
+      assert.equal(element('f-off').value, '22:00');
+      assert.equal(fadeOut, 3);
+      assert.equal(element('f-fade-curve').checked, true);
+
+      applyStarterTemplate('weekend');
+      assert.equal(element('f-name').value, 'Weekend Slow Start');
+      assert.equal(element('f-on').value, '08:30');
+      assert.equal(element('f-off').value, '10:30');
+      assert.deepEqual(
+        dayNodes.filter(n => n.classList.contains('active')).map(n => n.dataset.day),
+        ['saturday', 'sunday']
+      );
+    """)
+
+
+def test_hub_next_occurrence_and_schedule_overlap_warning():
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert 'id="schedule-overlap-warning" role="status" aria-live="polite" hidden' in html
+    run_ui_checks(r"""
+      assert.equal(computeNextScheduleOccurrence([]).text, 'No active routines');
+      assert.equal(
+        computeNextScheduleOccurrence([{ name: 'A', paused: true, on_time: '07:00', days: ['monday'] }]).text,
+        'Paused'
+      );
+      const wed8am = new Date(2026, 10, 25, 8, 0, 0); // Wednesday
+      assert.equal(
+        computeNextScheduleOccurrence([{ name: 'Evening', on_time: '18:00', days: ['wednesday'] }], wed8am).text,
+        'Next: Evening · Today 18:00'
+      );
+      assert.equal(
+        computeNextScheduleOccurrence([{ name: 'Morning', on_time: '06:15', days: ['thursday'] }], wed8am).text,
+        'Next: Morning · Tomorrow 06:15'
+      );
+      assert.equal(
+        computeNextScheduleOccurrence([{ name: 'Weekend', on_time: '08:30', days: ['saturday'] }], wed8am).text,
+        'Next: Weekend · Sat 08:30'
+      );
+      assert.equal(
+        computeNextScheduleOccurrence([{ name: 'Early', on_time: '07:00', days: ['wednesday'] }], wed8am).text,
+        'Next: Early · Wed 07:00'
+      );
+
+      const existing = [
+        { name: 'Morning', on_time: '06:15', off_time: '07:30', days: ['monday'], paused: false },
+        { name: 'Paused', on_time: '06:30', off_time: '08:00', days: ['monday'], paused: true },
+        { name: 'Overnight', on_time: '22:00', off_time: '06:00', days: ['monday'], paused: false },
+      ];
+      assert.equal(
+        findScheduleOverlaps({ on_time: '07:00', off_time: '08:00', days: ['monday'] }, existing).length,
+        1
+      );
+      assert.equal(
+        findScheduleOverlaps({ on_time: '07:00', off_time: '08:00', days: ['monday'] }, existing, 'Morning').length,
+        0
+      );
+      assert.equal(
+        findScheduleOverlaps({ on_time: '05:00', off_time: '06:15', days: ['tuesday'] }, existing).map(s => s.name)[0],
+        'Overnight'
+      );
+      assert.equal(
+        findScheduleOverlaps({ on_time: '09:00', off_time: '10:00', days: ['monday'] }, existing).length,
+        0
+      );
+
+      currentSchedules = existing;
+      editingSchedule = null;
+      const activeDay = element('day-mon');
+      activeDay.dataset = { day: 'monday' };
+      document.querySelectorAll = sel => (sel === '.day-chip.active' ? [activeDay] : []);
+      element('f-name').value = 'Late Morning';
+      element('f-on').value = '07:00';
+      element('f-off').value = '08:00';
+      setPlayKind('aux');
+      assert.equal(element('schedule-overlap-warning').hidden, false);
+      assert.match(element('schedule-overlap-warning').textContent, /Morning/);
+      assert.equal(element('btn-save').disabled, false);
+
+      element('f-on').value = '09:00';
+      element('f-off').value = '10:00';
+      validateForm();
+      assert.equal(element('schedule-overlap-warning').hidden, true);
+    """)
+
+
+def test_serene_now_playing_card_artwork_fallback_and_zone_pill():
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert 'id="detail-now-playing"' in html
+    assert 'id="detail-now-playing-art" alt=""' in html
+    assert 'id="detail-now-playing-fallback"' in html
+    assert 'id="detail-zone-pill"' in html
+    run_ui_checks(r"""
+      renderNowPlaying({
+        status: 'Playing',
+        source: 'Radio',
+        track: 'Blue in Green',
+        artist: 'Miles Davis',
+        station_name: 'Jazz FM',
+        art: 'https://img.example/cover.jpg',
+      });
+      assert.equal(element('detail-now-playing').hidden, false);
+      assert.equal(element('detail-now-playing-track').textContent, 'Blue in Green');
+      assert.equal(element('detail-now-playing-artist').textContent, 'Miles Davis');
+      assert.equal(element('detail-now-playing-artist').hidden, false);
+      assert.equal(element('detail-now-playing-station').textContent, 'Jazz FM');
+      assert.equal(element('detail-now-playing-station').hidden, false);
+      assert.equal(element('detail-now-playing-art').src, 'https://img.example/cover.jpg');
+      assert.equal(element('detail-now-playing-art').hidden, false);
+      assert.equal(element('detail-now-playing-fallback').hidden, true);
+      assert.equal(element('icon-transport-play').hidden, true);
+      assert.equal(element('icon-transport-pause').hidden, false);
+      assert.equal(element('btn-transport-play')['aria-label'], 'Pause');
+
+      await element('detail-now-playing-art').listeners.error();
+      assert.equal(element('detail-now-playing-art').hidden, true);
+      assert.equal(element('detail-now-playing-art').src, '');
+      assert.equal(element('detail-now-playing-fallback').hidden, false);
+
+      renderNowPlaying({
+        status: 'Playing',
+        source: 'Radio',
+        station_name: 'Jazz FM',
+        art: 'javascript:alert(1)',
+      });
+      assert.equal(element('detail-now-playing-art').hidden, true);
+      assert.equal(element('detail-now-playing-fallback').hidden, false);
+
+      renderNowPlaying({ status: 'Standby', source: 'STANDBY' });
+      assert.equal(element('detail-now-playing').hidden, true);
+      assert.equal(element('icon-transport-play').hidden, false);
+      assert.equal(element('icon-transport-pause').hidden, true);
+      assert.equal(element('btn-transport-play')['aria-label'], 'Play');
+
+      discoveredSpeakers = [{ name: 'Living Room', device_id: 'A' }, { name: 'Kitchen', device_id: 'B' }];
+      renderZonePanel('Living Room', {
+        members: [{ device_id: 'A', name: 'Living Room' }, { device_id: 'B', name: 'Kitchen' }],
+      });
+      assert.equal(element('detail-zone-pill').hidden, false);
+      assert.equal(element('detail-zone-pill').textContent, 'Grouped · Living Room + Kitchen');
+
+      renderZonePanel('Living Room', { members: [] });
+      assert.equal(element('detail-zone-pill').hidden, true);
+    """)
+
+
+def test_backup_restore_lives_in_header_gear_sheet():
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert 'id="btn-app-options"' in html
+    assert 'aria-controls="overlay-backup"' in html
+    assert 'id="overlay-backup"' in html
+    assert 'id="backup-sheet-title"' in html
+    assert 'id="hub-backup-panel"' not in html
+    assert 'id="hub-settings"' not in html
+    run_ui_checks(r"""
+      element('btn-app-options').listeners.click();
+      assert.equal(element('overlay-backup').classList.contains('show'), true);
+      element('sheet-btn-backup-cancel').listeners.click();
+      assert.equal(element('overlay-backup').classList.contains('show'), false);
+    """)
+
+
+def test_detail_quick_radio_stations_render_and_play():
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert 'id="detail-stations" aria-label="Quick radio stations" hidden' in html
+    run_ui_checks(r"""
+      renderDetailStations('MB', []);
+      assert.equal(element('detail-stations').hidden, true);
+
+      renderDetailStations('MB', [
+        { id: 'star', name: 'Star 92.9' },
+        { id: 'draft1', name: 'Draft', draft: true },
+        { id: 'old', name: 'Removed', removed: true },
+      ]);
+      assert.equal(element('detail-stations').hidden, false);
+      assert.equal(element('detail-stations').children.length, 1);
+      const btn = element('detail-stations').children[0];
+      assert.equal(btn.textContent, 'Star 92.9');
+
+      currentSpeaker = 'MB';
+      element('detail-volume').value = '22';
+      refreshPlayback = () => {};
+      const calls = [];
+      fetch = async (url, opts) => {
+        calls.push({ url, opts });
+        if (url.endsWith('/listening-options')) {
+          return { ok: true, json: async () => ({ available: true, speaker_id: 'MB_ID', volume: 15 }) };
+        }
+        if (url.endsWith('/play')) {
+          return { ok: true, json: async () => ({ operation: { state: 'accepted', terminal: false } }) };
+        }
+        return { ok: true, json: async () => ({}) };
+      };
+      await btn.listeners.click();
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0].url, '/api/MB/stations/star/listening-options');
+      assert.equal(calls[1].url, '/api/MB/stations/star/play');
+      assert.deepEqual(JSON.parse(calls[1].opts.body), {
+        confirmed: true,
+        volume: 22,
+        speaker_id: 'MB_ID',
+      });
+      assert.match(element('toast').textContent, /Starting Star 92\.9 on MB/);
+      assert.equal(btn.disabled, false);
+    """)

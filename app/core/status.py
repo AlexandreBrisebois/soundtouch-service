@@ -43,6 +43,8 @@ class PlaybackState(TypedDict, total=False):
     track: str | None
     artist: str | None
     album: str | None
+    station_name: str | None
+    art: str | None
     raw_state: str
     device_id: str | None
     source_type: str
@@ -105,6 +107,10 @@ def parse_now_playing_element(root: ET.Element) -> PlaybackState:
         "album": root.findtext("album"),
         "raw_state": play_state,
     })
+    if station_name := root.findtext("stationName"):
+        result["station_name"] = station_name
+    if art := root.findtext("art"):
+        result["art"] = art
     return result
 
 

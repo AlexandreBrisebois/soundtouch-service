@@ -453,3 +453,127 @@ def test_off_only_runtime_explains_why_audio_is_not_adopted(monkeypatch):
     runtime = jobs.get_schedule_runtime('Room')[0]
     assert runtime['end_state'] == 'skipped'
     assert runtime['end_reason'] == 'schedule_no_owned_occurrence'
+
+
+def test_write_config_atomic_and_ebusy_fallback(tmp_path, monkeypatch):
+    import errno
+    import json
+    target = tmp_path / 'nested' / 'config.json'
+    monkeypatch.setattr(jobs, 'CONFIG_FILE_PATH', target)
+    sample = {'Room': [jobs.get_default_config()['Target Speaker 1'][0]]}
+
+    jobs._write_config(sample)
+    assert target.exists()
+    assert json.loads(target.read_text(encoding='utf-8'))['schedules']['Room'][0]['name'] == 'Morning Routine'
+
+    def raise_ebusy(_src, _dst):
+        raise OSError(errno.EBUSY, 'Device or resource busy')
+
+    monkeypatch.setattr(jobs.os, 'replace', raise_ebusy)
+    sample['Room'][0]['volume'] = 25
+    jobs._write_config(sample)
+    assert json.loads(target.read_text(encoding='utf-8'))['schedules']['Room'][0]['volume'] == 25
+    leftover = [p for p in target.parent.iterdir() if p.name.startswith('.config.')]
+    assert leftover == []
+
+
+def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.core import playback
+    playback.reset()
+    ends_file = tmp_path / 'state' / 'scheduled_ends.json'
+    monkeypatch.setenv('WISP_SCHEDULED_ENDS_FILE', str(ends_file))
+    with jobs._end_lock:
+        jobs._scheduled_ends.clear()
+
+    identity = {'source': 'STORED_MUSIC', 'sourceAccount': 'nas/0', 'location': 'track:1'}
+    state = {'status': 'Playing', 'source_type': 'STORED_MUSIC', 'content_identity': dict(identity)}
+    speaker_volume = [8]
+    power_calls = []
+
+    monkeypatch.setattr(playback.discovery, 'resolve_device', lambda s, did=None: {'name': s, 'ip': '10.0.0.5', 'device_id': 'DEV1'})
+    monkeypatch.setattr(playback.status, 'get_device_id', lambda ip, timeout=None: 'DEV1')
+    monkeypatch.setattr(playback.status, 'get_now_playing', lambda ip, timeout=None: {
+        'device_id': 'DEV1', 'observed_at': 100.0, **state,
+    })
+    monkeypatch.setattr(playback.status, 'get_volume', lambda ip, timeout=None: speaker_volume[0])
+    monkeypatch.setattr(playback.control, 'power_action', lambda ip, timeout=None: (
+        power_calls.append(ip) or state.update(status='Standby', source_type='STANDBY', content_identity=None) or True
+    ))
+    monkeypatch.setattr(playback.time, 'time', lambda: 100.0)
+
+    schedule = {
+        'name': 'Morning', 'days': ['monday'], 'on_time': '07:00', 'off_time': '07:30',
+        'preset': 1, 'source': None, 'volume': 8, 'fade_in_duration': 0.0, 'fade_out_duration': 0.0, 'paused': False,
+    }
+    op = playback.begin('Room', 'Morning', 'DEV1')
+    op['outcome']['automatic_schedule'] = True
+    op['device_id'] = 'DEV1'
+    op['expected'] = dict(identity)
+    op['expected_volume'] = 8
+    op['verified'] = True
+    playback.confirm_schedule_owner(op)
+    playback.finish(op, 'playing', 'speaker_reported_playing', 100.0)
+
+    with jobs._end_lock:
+        jobs._scheduled_ends[op['outcome']['operation_id']] = {
+            'speaker': 'Room', 'schedule': schedule, 'end': 500.0,
+            'state': 'pending', 'reason': None, 'late_seconds': 0.0,
+        }
+    jobs._persist_scheduled_ends()
+    assert ends_file.exists()
+
+    # Simulate container restart: wipe volatile state completely.
+    playback.reset()
+    with jobs._end_lock:
+        jobs._scheduled_ends.clear()
+
+    restored, dropped = jobs._restore_scheduled_ends(450.0)
+    assert (restored, dropped) == (1, 0)
+
+    # Case 1: Speaker is still playing the exact scheduled music & volume -> turns off.
+    pool = ThreadPoolExecutor(max_workers=2)
+    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', pool)
+    try:
+        jobs._reconcile_ends(500.0)
+        pool.shutdown(wait=True)
+    finally:
+        monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', None)
+    assert power_calls == ['10.0.0.5']
+    assert playback.last('Room')['state'] == 'completed'
+
+    # Case 2: If speaker volume changed while Wisp was down, restored lease cancels without POWER.
+    playback.reset()
+    with jobs._end_lock:
+        jobs._scheduled_ends.clear()
+    power_calls.clear()
+    state.update(status='Playing', source_type='STORED_MUSIC', content_identity=dict(identity))
+    op2 = playback.begin('Room', 'Morning', 'DEV1')
+    op2['outcome']['automatic_schedule'] = True
+    op2['device_id'] = 'DEV1'
+    op2['expected'] = dict(identity)
+    op2['expected_volume'] = 8
+    playback.confirm_schedule_owner(op2)
+    playback.finish(op2, 'playing', 'speaker_reported_playing', 100.0)
+    with jobs._end_lock:
+        jobs._scheduled_ends[op2['outcome']['operation_id']] = {
+            'speaker': 'Room', 'schedule': schedule, 'end': 500.0,
+            'state': 'pending', 'reason': None, 'late_seconds': 0.0,
+        }
+    jobs._persist_scheduled_ends()
+    playback.reset()
+    with jobs._end_lock:
+        jobs._scheduled_ends.clear()
+    assert jobs._restore_scheduled_ends(450.0) == (1, 0)
+
+    speaker_volume[0] = 22  # User raised volume while Wisp restarted.
+    pool2 = ThreadPoolExecutor(max_workers=2)
+    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', pool2)
+    try:
+        jobs._reconcile_ends(500.0)
+        pool2.shutdown(wait=True)
+    finally:
+        monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', None)
+    assert power_calls == []
+    assert playback.last('Room')['state'] == 'canceled'
+    assert playback.last('Room')['reason'] == 'volume_changed'

@@ -323,3 +323,48 @@ def test_identity_failures_are_distinct(monkeypatch, resolved, live, message):
     monkeypatch.setattr(favorites.status, 'get_device_id', lambda *a: live)
     with pytest.raises(ValueError, match=message):
         favorites.device('Room')
+
+
+def test_interactive_listening_replaces_active_playback_and_reports_non_idle_options(
+        device, radio, monkeypatch):
+    from app.core import radio_relay, relay_playback
+    from tests.test_direct_radio import SAVED
+
+    state = device[0]('A')
+    state.update(source='STORED_MUSIC', bose='PLAY_STATE', state='PLAYING', volume=19, target=19)
+    op = playback.begin('A', 'Station station', 'A')
+    op['outcome'].update(listening_session=True, speaker_id='A')
+    relay_playback.run_on(op, 'station', SAVED, 24, 0, True)
+    assert op['outcome']['state'] == 'playing'
+    assert state['volume'] == 24
+    assert radio_relay.for_device('A') is not None
+
+    # Non-listening forced run still requires idle
+    state.update(source='STORED_MUSIC', bose='PLAY_STATE', state='PLAYING', volume=19, target=19)
+    quiet = playback.begin('A', 'Quiet test', 'A')
+    quiet['outcome'].update(listening_session=False, speaker_id='A')
+    relay_playback.run_on(quiet, 'station', SAVED, 5, 0, True)
+    assert quiet['outcome']['state'] == 'unknown'
+    assert quiet['outcome']['reason'] == 'direct_speaker_not_idle'
+
+    # Automatic non-forced run still requires standby
+    auto = playback.begin('A', 'Scheduled radio', 'A')
+    auto['outcome'].update(listening_session=False, speaker_id='A')
+    relay_playback.run_on(auto, 'station', SAVED, 15, 0, False)
+    assert auto['outcome']['state'] == 'unknown'
+    assert auto['outcome']['reason'] == 'radio_speaker_no_longer_standby'
+
+    # /listening-options reports requires_idle=False while /readiness keeps requires_idle=True
+    monkeypatch.setattr(favorites, 'station', lambda _id: {'id': 'station', 'url': SAVED})
+    monkeypatch.setattr(favorites, 'device', lambda _name: {'ip': '192.0.2.10', 'device_id': 'A'})
+    monkeypatch.setattr(radio_relay, 'readiness', lambda _url, _ip: {
+        'available': True, 'mode': 'relay', 'requires_idle': True, 'requires_wisp_running': True,
+    })
+    monkeypatch.setattr(playback.status, 'get_volume', lambda _ip: 19)
+    app = Flask(__name__)
+    app.register_blueprint(api.favorites_bp)
+    client = app.test_client()
+    opts = client.get('/api/A/stations/station/listening-options')
+    ready = client.get('/api/A/stations/station/readiness')
+    assert opts.status_code == 200 and opts.json['requires_idle'] is False
+    assert ready.status_code == 200 and ready.json['requires_idle'] is True
