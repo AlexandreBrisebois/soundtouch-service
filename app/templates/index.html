@@ -227,8 +227,10 @@
           </div>
           <p class="preset-help" id="audio-mode-status" role="status" aria-live="polite"></p>
         </div>
-      <button class="preset-action" id="btn-speaker-stations" type="button">Radio library</button>
-      <button class="preset-action" id="btn-manage-presets" type="button" aria-expanded="false" aria-controls="presets-panel">Music libraries &amp; speaker buttons</button>
+      <div class="settings-action-row">
+        <button class="preset-action" id="btn-speaker-stations" type="button">Radio library</button>
+        <button class="preset-action" id="btn-manage-presets" type="button" aria-expanded="false" aria-controls="presets-panel">Music libraries &amp; speaker buttons</button>
+      </div>
       <section class="preset-panel" id="presets-panel" hidden aria-labelledby="presets-title">
         <div class="preset-panel-header">
           <h2 id="presets-title" tabindex="-1">Speaker presets</h2>
@@ -240,6 +242,7 @@
         <h3>External playback</h3><p class="preset-help">Start Spotify Connect from the Spotify app. Wisp does not initiate or control this playback.</p><div id="preset-external-playback"></div>
         <h3>Wisp favorites</h3><div id="preset-favorites"></div>
         <h3>Music connected to this speaker</h3><p class="preset-help">These music libraries are already registered on this speaker. This is not a scan of every NAS on your network.</p><div id="preset-sources"></div>
+        <button class="preset-action nas-primary-btn" id="presets-open-music" type="button">Browse music libraries</button>
         <div id="preset-browser" hidden>
           <h3 id="preset-browser-title"></h3>
           <button class="preset-action" id="preset-up" type="button">Up one level</button>
@@ -573,13 +576,14 @@
             <button class="preset-action" type="button" data-music-vol="35">Room 35</button>
           </div>
         </div>
-        <button class="preset-action" id="music-review-confirm" type="button">Continue</button><button class="preset-action" id="music-review-cancel" type="button">Cancel</button>
+        <p id="music-review-status" class="preset-help music-review-status" role="status" aria-live="polite"></p>
+        <div class="music-review-actions"><button class="preset-action nas-primary-btn" id="music-review-confirm" type="button">Continue</button><button class="preset-action" id="music-review-cancel" type="button">Cancel</button></div>
       </section>
-      <section id="music-session" hidden><p id="music-session-status" role="status" aria-live="polite"></p><button class="preset-action" id="music-session-check" type="button">Check playback</button><button class="preset-action" id="music-session-stop" type="button">Stop</button></section>
+      <section id="music-session" hidden><p id="music-session-status" role="status" aria-live="polite"></p><div class="music-review-actions"><button class="preset-action" id="music-session-check" type="button">Check playback</button><button class="preset-action" id="music-session-stop" type="button">Stop</button></div></section>
       <button class="preset-action" id="music-return-form" type="button" hidden>Cancel music change</button>
     </div>
     <section id="music-actions" class="music-actions" hidden aria-label="Inspected collection actions">
-      <p id="music-actions-label"></p><div><button class="preset-action" id="music-play" type="button">Play</button><button class="preset-action" id="music-schedule" type="button">Schedule</button><button class="preset-action" id="music-assign" type="button">Assign</button></div><p id="music-actions-help" class="preset-help"></p>
+      <p id="music-actions-label"></p><div><button class="preset-action nas-primary-btn" id="music-play" type="button">Play</button><button class="preset-action" id="music-schedule" type="button">Schedule</button><button class="preset-action" id="music-assign" type="button">Assign</button></div><p id="music-actions-help" class="preset-help"></p>
     </section>
   </div>
   </main>
@@ -2444,6 +2448,7 @@ document.querySelectorAll('.overlay').forEach(ov => {
 if (window.WispPresetUI) {
   window.wispPresets = window.WispPresetUI.create({
     document, fetch: (...args) => fetch(...args), getSpeaker: () => currentSpeaker,
+    openMusic: sourceName => window.wispMusic?.open(false, sourceName),
     setPreset: () => {},
     openSchedule: favorite => {
       openForm();

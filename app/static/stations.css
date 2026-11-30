@@ -29,6 +29,10 @@
 .station-add h2 { font-size: 17px; font-weight: 700; margin-bottom: 14px; }
 .station-add label { margin-top: 12px; }
 .station-add .preset-action { margin-top: 10px; }
+.station-add .preset-action + .preset-action { margin-left: 6px; }
+#stations-refresh { margin-top: 8px; }
+#stations-session { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#stations-session-status { flex-basis: 100%; margin: 0; }
 .stations-body input:focus-visible, .stations-body select:focus-visible {
   outline: 2.5px solid var(--primary-dk);
   outline-offset: 2px;

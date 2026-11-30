@@ -110,6 +110,7 @@
       const sources = data.sources || [];
       if (!sources.length) list.append(text('p', 'No registered NAS music source was reported by this speaker. Open Music > Music Libraries to Add a library or Check Again.', 'preset-help'));
       sources.forEach(item => list.append(button(item.name + (item.ready ? '' : ' · unavailable'), () => {
+        if (typeof deps.openMusic === 'function') { close(false); deps.openMusic(item.name); return; }
         source = item; stack = []; el('preset-browser').hidden = true; browse(null, 1);
       }, !item.ready)));
     }
@@ -279,6 +280,7 @@
     }
     el('btn-manage-presets').addEventListener('click', () => open(deps.getSpeaker()));
     el('presets-close').addEventListener('click', () => close());
+    el('presets-open-music')?.addEventListener('click', () => { close(false); deps.openMusic?.(); });
     el('presets-refresh').addEventListener('click', () => { if (speaker && !pendingWrites.has(speaker)) open(speaker, true); });
     el('preset-up').addEventListener('click', () => { const parentStack = stack.slice(0, -1); browse(parentStack[parentStack.length - 1] || null, 1, false, parentStack); });
     el('preset-review').addEventListener('click', review);

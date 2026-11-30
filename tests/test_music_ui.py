@@ -284,3 +284,29 @@ def test_nas_breadcrumbs_filter_counts_and_volume_slider_sync():
       assert.equal(el('music-volume').value, '25');
       assert.equal(el('music-volume-slider').value, '25');
     """)
+
+
+def test_open_with_library_name_opens_compact_browser_and_mirrors_review_status():
+    check('music', r"""
+      respond=async(path,opts)=>{
+        if(path==='/api/music-libraries') return ok({libraries:[lib],speakers:devices});
+        if(path==='/api/collections/browse') return ok({speaker:'Living Room',items:[folder],total:1,next_start:null});
+        if(path.endsWith('/resolve')) throw new Error('Speaker check failed');
+        return ok({});
+      };
+      await ui.open(false, 'shared nas');
+      assert.equal(view, 'music');
+      assert.equal(el('music-browser').hidden, false);
+      assert.equal(el('music-collection-name').textContent, 'Shared NAS');
+      await ui.inspect(folder);
+      ui.startCollectionAction('assign');
+      assert.equal(el('music-review-status').textContent, '');
+      el('music-target').value = '';
+      await ui.confirmAction();
+      assert.equal(el('music-review-status').textContent, 'Choose a speaker.');
+      el('music-target').value = 'Kitchen';
+      await ui.confirmAction();
+      assert.match(el('music-review-status').textContent, /Speaker check failed/);
+      el('music-review-cancel').listeners.click();
+      assert.equal(el('music-review-status').textContent, '');
+    """)

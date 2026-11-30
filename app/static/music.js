@@ -9,7 +9,12 @@
     let active = false, generation = 0, readController = null, writing = false;
     let libraries = [], speakers = [], library = null, frames = [], action = null, session = null;
     let changingSchedule = false, pollTimer = null, filterQuery = '';
-    const message = value => { el('music-message').textContent = value; };
+    const message = value => {
+      el('music-message').textContent = value;
+      const reviewStatus = el('music-review-status');
+      const review = el('music-review');
+      if (reviewStatus && review && !review.hidden && action) reviewStatus.textContent = value;
+    };
     const node = (tag, value, cls) => { const e = doc.createElement(tag); e.textContent = value || ''; if (cls) e.className = cls; return e; };
     function button(label, handler, disabled) { const e = node('button',label,'preset-action'); e.type='button';e.disabled=!!disabled;e.addEventListener('click',handler);return e; }
     const post = value => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
@@ -187,11 +192,13 @@
     }
     function showReview(title) {
       el('music-review').hidden=false;el('music-review-title').textContent=title;
+      const reviewStatus = el('music-review-status');
+      if (reviewStatus) reviewStatus.textContent = '';
       choices(el('music-target'),action?.speaker || deps.getSpeaker());el('music-slots').hidden=true;el('music-volume-field').hidden=true;
       syncVolumeControls(el('music-volume')?.value || 10);
       el('music-review-confirm').disabled=false;el('music-review').scrollIntoView?.({block:'nearest'});el('music-target').focus();
     }
-    function hideReview() {action=null;el('music-review').hidden=true;renderActions();}
+    function hideReview() {action=null;el('music-review').hidden=true;const reviewStatus=el('music-review-status');if(reviewStatus)reviewStatus.textContent='';renderActions();}
     async function openLibrary(item) {
       library=item;frames=[];filterQuery='';
       if (el('music-filter')) el('music-filter').value = '';
@@ -405,7 +412,17 @@
     function schedulePoll(){if(pollTimer)clearTimeout(pollTimer);if(active && session && !['failed','completed','canceled','skipped','replaced','unknown'].includes(session.operation?.state)){pollTimer=setTimeout(checkSession,1500);pollTimer.unref?.();}}
     async function checkSession(){if(!active || !session)return;const captured=session;try{const result=await request(`/api/${encodeURIComponent(captured.speaker)}/collections/status`);if(active && session===captured){if(result.operation?.operation_id===captured.operation?.operation_id)captured.operation=result.operation;else if(result.operation){captured.operation={...captured.operation,state:'replaced',reason:'Another session is current. Old Stop cannot stop it.'};}renderSession();schedulePoll();}}catch(error){if(active)message(error.message);}}
     async function stopSession(){if(!session || writing)return;const captured=session;setBusy(true);try{const result=await request(`/api/${encodeURIComponent(captured.speaker)}/collections/stop`,post({speaker_id:captured.speaker_id,operation_id:captured.operation.operation_id}));if(session===captured){captured.operation=result.operation;renderSession();schedulePoll();}}catch(error){message(`${error.message} Check playback before another request.`);}finally{setBusy(false);}}
-    async function open(change=false){active=true;changingSchedule=change;deps.navigate('music');el('music-return-form').hidden=!change;el('music-title').focus();renderActions();if(!libraries.length)await refresh();else renderLibraries();}
+    async function open(change=false, libraryName=null){
+      active=true;changingSchedule=change;deps.navigate('music');el('music-return-form').hidden=!change;el('music-title').focus();renderActions();
+      if(!libraries.length)await refresh();else renderLibraries();
+      if(!active)return;
+      if(libraryName){
+        const needle=String(libraryName).trim().toLowerCase();
+        const match=libraries.find(item=>item.added && String(item.name || '').trim().toLowerCase()===needle && Object.values(item.observations || {}).some(obs=>obs.state==='ready'));
+        if(match)await openLibrary(match);
+        else backToLibraries();
+      }
+    }
     el('music-radio').addEventListener('click',()=>deps.radio());el('music-libraries').addEventListener('click',()=>{backToLibraries();refresh();});
     function backToLibraries(){frames=[];library=null;filterQuery='';if(el('music-filter'))el('music-filter').value='';el('music-browser').hidden=true;el('music-library-list').hidden=false;renderRecent();renderActions();}
     el('music-add-library').addEventListener('click',()=>refresh(true));el('music-search-again').addEventListener('click',()=>refresh(true));

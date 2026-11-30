@@ -4,16 +4,17 @@
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
-.preset-panel h2 { font-size: 18px; font-weight: 700; line-height: 1.35; }
+.preset-panel h2 { font-size: 17px; font-weight: 700; line-height: 1.35; }
 .preset-panel h3 {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.7px;
   text-transform: uppercase;
   color: var(--text-muted);
-  margin: 20px 0 8px;
+  margin: 18px 0 8px;
 }
 .preset-panel-header {
   display: flex;
@@ -31,18 +32,18 @@
 #presets-message { color: var(--text); font-weight: 500; }
 
 .preset-action {
-  min-height: 44px;
-  padding: 10px 14px;
+  min-height: var(--target-size, 44px);
+  padding: 8px 14px;
   border-radius: var(--radius-sm);
   background: var(--surface);
-  border: 1.5px solid var(--control-border, #76716B);
+  border: 1px solid var(--control-border, #76716B);
   color: var(--primary-dk);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
-  margin: 4px 6px 4px 0;
-  transition: background var(--transition), transform var(--transition);
+  margin: 0;
+  transition: background var(--transition), border-color var(--transition), transform var(--transition);
 }
-.preset-action:hover:not(:disabled) { background: var(--primary-lt); }
+.preset-action:hover:not(:disabled) { background: var(--primary-lt); border-color: var(--primary-dk); }
 .preset-action:active:not(:disabled) { transform: scale(0.98); }
 .preset-action:disabled { opacity: 0.48; cursor: not-allowed; }
 .preset-action:focus-visible, .preset-panel input:focus-visible, .preset-panel select:focus-visible {
@@ -50,21 +51,105 @@
   outline-offset: 2px;
 }
 
-.preset-favorite, .preset-library-item {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
+#preset-native-slots,
+#preset-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#preset-native-slots p {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 500;
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.preset-library-item:last-child, .preset-favorite:last-child { border-bottom: none; }
-.preset-library-item > span:first-child { display: block; margin-bottom: 4px; font-weight: 500; }
+#preset-external-playback p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+#preset-sources button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+#preset-sources button:not(:disabled)::after {
+  content: '▸';
+  color: var(--primary-dk);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+#preset-sources button:hover:not(:disabled) {
+  background: var(--primary-lt);
+  border-color: var(--primary-dk);
+  color: var(--primary-dk);
+}
+#presets-open-music {
+  margin-top: 12px;
+  width: 100%;
+}
+
+.preset-favorite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 12px;
+  margin-bottom: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.preset-favorite > strong,
+.preset-favorite > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.preset-favorite:last-child { margin-bottom: 0; }
+
+.preset-library-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.preset-library-item:last-child { margin-bottom: 0; }
+.preset-library-item > span:first-child { flex: 1; min-width: 140px; margin-bottom: 0; font-weight: 500; }
 
 .preset-confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 14px 0;
   padding: 14px;
   background: var(--primary-lt);
   border: 1px solid rgba(79, 120, 112, 0.25);
   border-radius: var(--radius);
 }
+.preset-confirmation > :not(button) { flex-basis: 100%; margin: 0; }
 .preset-panel label {
   display: block;
   font-size: 12.5px;

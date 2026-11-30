@@ -283,3 +283,20 @@ finish(ok([])); await old;
 assert(!calls.some(call=>call.url==='/api/Living%20Room/favorites'));
 assert.equal(el('presets-title').textContent,'Presets · Kitchen');
 """)
+
+
+def test_ready_source_routes_to_compact_music_browser_when_openMusic_provided():
+    checks("""
+const opened=[];
+const routedUi=api.create({document:doc,getSpeaker:()=>current,fetch:async(url,opts)=>{calls.push({url,opts});return getResponse(url,opts);},setPreset:()=>{},openSchedule:()=>{},onTest:()=>{},openMusic:name=>opened.push(name)});
+getResponse=async()=>ok({favorites:[],sources:[{id:'nas',name:'Family NAS',ready:true}],presets:[]});
+await routedUi.open('Living Room');
+el('preset-sources').children[0].listeners.click();
+assert.deepEqual(opened,['Family NAS']);
+assert.equal(el('presets-panel').hidden,true);
+assert.equal(calls.filter(c=>c.url.includes('/library/browse')).length,0);
+await routedUi.open('Living Room');
+el('presets-open-music').listeners.click();
+assert.deepEqual(opened,['Family NAS', undefined]);
+assert.equal(el('presets-panel').hidden,true);
+""")

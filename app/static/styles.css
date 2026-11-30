@@ -1196,12 +1196,93 @@ input[type="range"]:focus-visible {
   box-shadow: var(--shadow);
   overflow-wrap: anywhere;
 }
+.music-library-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.music-library-card h2,
+.music-library-card h3,
+.music-library-card > p,
+.music-library-card > strong {
+  flex-basis: 100%;
+  margin: 0;
+}
+.music-library-card details {
+  margin-left: auto;
+}
+.music-library-card details summary {
+  min-height: var(--target-size);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  color: var(--text-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.music-library-card details summary::-webkit-details-marker { display: none; }
+.music-library-card details[open] {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.music-library-card details[open] summary {
+  flex-basis: 100%;
+  width: fit-content;
+}
 .music-library-card h2, .music-library-card h3, .music-review h2 {
   font-size: 16px;
   font-weight: 600;
   margin-bottom: 6px;
 }
 .music-review button, .music-library-card button { min-height: var(--target-size); }
+.settings-action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.settings-action-row > .preset-action {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+.settings-action-row > .preset-action::after {
+  content: '›';
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-muted);
+}
+#schedule-collection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#schedule-collection > :not(button) { flex-basis: 100%; }
+.music-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.music-review-actions button { flex: 1; min-width: 120px; }
+.music-review-status {
+  margin-top: 10px;
+  color: var(--primary-dk);
+  font-weight: 500;
+}
+.music-review-status:empty { display: none; }
 #music-path, #music-actions-label { overflow-wrap: anywhere; }
 #music-actions-label { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 #music-review { scroll-margin-top: 80px; }
@@ -1560,7 +1641,11 @@ input[type="range"]:focus-visible {
   .speaker-card,
   .schedule-card,
   .form-card,
-  .sheet {
+  .sheet,
+  .preset-panel,
+  .preset-favorite,
+  .music-library-card,
+  .music-review {
     border: 1px solid CanvasText;
   }
 }
