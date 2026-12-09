@@ -1,0 +1,49 @@
+{
+  "packs": {
+    "design": {
+      "owned": {
+        ".agents/protected-paths.d/design": "50702fad08b6d650f3686977d662b9c2fc1d3ce683692cfd8dc13fb284e0b53b",
+        ".agents/skills/designer/SKILL.md": "517cb5157243fdb96cdf1b7f1cd6531ceaa896e39a763cebdfbe9003bdd11f50",
+        ".agents/skills/designer/boards.md": "d8f367396f6fad90fbec246fb3443e59ffbbb8ec08245be5510f7e23860ce3cf",
+        ".agents/skills/designer/usability-lens.md": "4f2514dfb092239abe910842623ab72ebc22504f730f7110b873dd3e9cbfba8f",
+        ".agents/skills/designer/visual-system.md": "91b0e98dbc85ffe116e0471a5d867e7c793f75874899f43e2ed5e15107617460",
+        ".agents/skills/review-usability/SKILL.md": "ffec9d93607847dd7ea26898a500885ca4b94d0398165f079a269a448cfe957a",
+        ".github/workflows/design.yml": "2ee2d52b9adbf178a77e4ff37aaf832a379f1b8dae1c850bb52d36f844203a6e",
+        "scripts/design/check_design.py": "0acd0b2c128721d7e28f9ed65ad10be2c44ebf206b813f58b2a829725be5c35b"
+      },
+      "seed": [
+        ".agents/ratchets/raw-colors.json",
+        ".agents/features/design.json",
+        "docs/design/boards/example-journeys.svg",
+        "docs/design/boards/example-suite.svg",
+        "docs/design/copy-rules.json",
+        "docs/design/north-star.md",
+        "docs/design/tokens.json"
+      ],
+      "version": "1.0.0"
+    },
+    "python": {
+      "owned": {
+        ".agents/packs/python/pyproject.recommended.toml": "003c5856f6741789bc2a43822c42c56cd4f6f134d3a4d6081eac637685b56dd3",
+        ".agents/skills/python/SKILL.md": "b844f32b261356856090200a808e03e712b0f79b9b23348c6b3d141e6f9d1382"
+      },
+      "seed": [
+        ".agents/ratchets/py-bare-except.json",
+        ".agents/ratchets/py-except-pass.json",
+        ".agents/ratchets/py-naive-datetime.json",
+        ".agents/features/python.json"
+      ],
+      "version": "1.0.0"
+    },
+    "writing": {
+      "owned": {
+        ".agents/skills/writing-challenger/SKILL.md": "c6cd1262d8ee0bcee92516bc0e2944d973372d969f19609eb1306d83c9680181",
+        ".agents/skills/writing-editor/SKILL.md": "5f5ebf0df23b58812c926158946d3a65f5cc3cb78b5b8995d7fc0983fd719b07",
+        ".agents/skills/writing-editor/contract.md": "44080d4b56450ddb40f71daa96b41465e92737548386ba0c6383e44f0df3ca13",
+        ".agents/skills/writing-researcher/SKILL.md": "7bf92fe738b14ff7c852237171cb028ca00b1aee07a90b4b88f2aa7a963b5693"
+      },
+      "seed": [],
+      "version": "1.0.0"
+    }
+  }
+}

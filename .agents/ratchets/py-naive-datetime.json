@@ -1,0 +1,15 @@
+{
+  "baseline": {},
+  "description": "datetime.now() without a timezone, and utcnow(), give naive datetimes and read the clock directly. Inject a clock; use aware datetimes.",
+  "exclude": [
+    "**/.venv/**",
+    "scripts/harness/**",
+    "scripts/design/**",
+    ".agents/**"
+  ],
+  "metric": "pattern",
+  "paths": [
+    "**/*.py"
+  ],
+  "pattern": "\\bdatetime\\.(?:now\\(\\s*\\)|utcnow\\(\\s*\\)|today\\(\\s*\\))"
+}

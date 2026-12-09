@@ -1,0 +1,25 @@
+{
+  "baseline": {
+    "app/core/discovery.py": 1,
+    "app/core/favorites.py": 1,
+    "app/core/music_libraries.py": 1,
+    "app/core/radio_hls.py": 8,
+    "app/core/radio_relay.py": 3,
+    "app/core/radio_stream.py": 2,
+    "app/core/radio_upstream.py": 2,
+    "app/scheduler/jobs.py": 1,
+    "tests/test_radio_upstream.py": 1
+  },
+  "description": "except ...: pass hides failures forever. Handle the error, log it with context, or let it propagate.",
+  "exclude": [
+    "**/.venv/**",
+    "scripts/harness/**",
+    "scripts/design/**",
+    ".agents/**"
+  ],
+  "metric": "pattern",
+  "paths": [
+    "**/*.py"
+  ],
+  "pattern": "^\\s*except\\b[^\\n]*:\\s*\\n\\s*pass\\b"
+}

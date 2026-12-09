@@ -3,7 +3,7 @@ repos:
     hooks:
       - id: openspec
         name: OpenSpec strict validation
-        entry: task spec:check
+        entry: openspec validate --all --strict --no-interactive
         language: system
         files: ^(openspec/|Taskfile\.yml$|\.pre-commit-config\.yaml$|\.github/workflows/tests\.yml$)
         pass_filenames: false

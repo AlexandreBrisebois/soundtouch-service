@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Validate and normalize schedule definitions
-Wisp SHALL require a non-empty name, at least one valid weekday, `HH:MM` on/off times, volume from 0 through 100, and fade durations from 0 through 3600 seconds for API-created schedules. It SHALL accept exactly one source mode: station, favorite, direct collection, AUX or preset, and SHALL reject conflicting or unsupported source data before persistence/execution. An accepted station binding SHALL pin the speaker and store no favorite, preset, or source field. Legacy source-less schedules SHALL retain preset-1 compatibility only when no explicit playback kind is supplied; explicit collection requests SHALL never default to a preset.
+Wisp SHALL require a non-empty name, at least one valid weekday, `HH:MM` on/off times, volume from 0 through 100, and fade durations from 0 through 3600 seconds for API-created schedules. It SHALL accept exactly one source mode (station, favorite, direct collection, AUX, or preset) and SHALL reject conflicting or unsupported source data before persistence or execution.
 
 #### Scenario: Invalid schedule is submitted
 - **WHEN** days, times, volume, fades or identifiers are malformed, source modes conflict, or a source discriminator/binding is unsupported or incomplete
@@ -12,6 +12,11 @@ Wisp SHALL require a non-empty name, at least one valid weekday, `HH:MM` on/off 
 #### Scenario: Station schedule is accepted
 - **WHEN** a client selects one saved station for a speaker and readiness succeeds
 - **THEN** Wisp stores `station_id` and pinned `speaker_id` while clearing `favorite_id`, `preset`, and `source` from that schedule
+
+#### Scenario: Legacy source-less schedule defaults to preset 1 only without an explicit kind
+- **WHEN** a source-less legacy schedule is loaded or submitted without an explicit playback kind
+- **THEN** Wisp keeps its preset-1 compatibility
+- **AND** an explicit collection request never defaults to a preset
 
 #### Scenario: Existing pinned binding is edited by an older client
 - **WHEN** an edit omits an existing speaker, station, favorite or collection binding

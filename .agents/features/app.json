@@ -1,0 +1,10 @@
+{
+  "kind": "shared",
+  "title": "Application baseline",
+  "summary": "Checks every source change needs (lint, type check, unit tests). Features add their own slice checks.",
+  "paths": ["app/**/*.py", "tests/**/*.py"],
+  "checks": {
+    "lint": {"run": ".venv/bin/ruff check app tests && .venv/bin/mypy"},
+    "unit": {"run": ".venv/bin/pytest -q"}
+  }
+}

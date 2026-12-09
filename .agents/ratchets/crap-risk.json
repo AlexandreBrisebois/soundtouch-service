@@ -1,0 +1,9 @@
+{
+  "baseline": {},
+  "description": "Branch-heavy code without a direct test is where refactors break silently. Existing ones are frozen; new ones fail. Pin behavior with a direct test to retire an entry.",
+  "exclude": [],
+  "metric": "crap",
+  "paths": [
+    "**"
+  ]
+}

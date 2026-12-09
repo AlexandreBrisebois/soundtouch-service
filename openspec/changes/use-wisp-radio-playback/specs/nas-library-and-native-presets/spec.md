@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Preview physical-button changes before writing
-Wisp SHALL create a short-lived physical-button plan only from playable, preset-capable `STORED_MUSIC` content reported by the selected speaker. The plan SHALL identify the exact speaker, numbered slot, proposed collection/library and current six-slot map. It SHALL require explicit Assign or Replace Button N confirmation, and cancel on expiry, restart, identity change or competing map change. Replacement SHALL warn about affected existing button-based schedules and pause them for review before a write can proceed.
+Wisp SHALL create a short-lived physical-button plan only from playable, preset-capable `STORED_MUSIC` content reported by the selected speaker. The plan SHALL identify the exact speaker, numbered slot, proposed collection or library, and current six-slot map, and SHALL require explicit Assign or Replace Button N confirmation. The plan SHALL cancel on expiry, restart, identity change, or competing map change.
 
 #### Scenario: User cancels a preview
 - **WHEN** confirmation is canceled
@@ -20,7 +20,7 @@ Wisp SHALL create a short-lived physical-button plan only from playable, preset-
 
 #### Scenario: Replacing a scheduled button
 - **WHEN** the user confirms a replacement with known button-based schedules
-- **THEN** Wisp durably pauses affected bound and legacy slot schedules with a review reason before sending the write, and keeps them paused if the write becomes uncertain
+- **THEN** Wisp warns about affected button-based schedules, durably pauses bound and legacy slot schedules for review before sending the write, and keeps them paused if the write becomes uncertain
 - **AND** direct collection schedules are unaffected and a pause-persistence failure prevents the button write
 
 #### Scenario: Radio content is submitted for a preset plan
