@@ -23,15 +23,6 @@ hit ÷ effort. Remove an entry when it is cleared.
 - Done when: the `container-smoke` job passes, and verify passes
 - Risk: a new FFmpeg build reaches the HLS radio adapter, whose real-pipe test never runs (TD-7). The release workflow builds the same `Dockerfile`, so releases are likely blocked too (not tried).
 
-### TD-2: The mutation gate is blocked unless the virtualenv is activated
-
-- Evidence: `python3 scripts/harness/mutate.py app/core/status.py` → `blocked: its direct tests fail (or time out) before mutation`, exit 1; the same command with `PATH=.venv/bin:$PATH` runs 40 mutants. `python3 -c "import pytest"` → `ModuleNotFoundError`
-- Cause: `.agents/mutation.json` runs `python3 -m pytest`, while every other check finds `.venv/bin` itself. The message does not name the fix.
-- Fix: set `python.test` to `python3 scripts/harness/tool.py pytest -x -q {tests}`.
-- Owned files: `.agents/mutation.json`
-- Done when: the first command above, with no activated virtualenv, reports a mutant count, and verify passes
-- Risk: low; `tool.py` falls back to `PATH` where there is no `.venv`.
-
 ### TD-3: The mutation gate fails on unedited hotspot files
 
 - Evidence: `PATH=.venv/bin:$PATH python3 scripts/harness/mutate.py <file>` on a clean copy → surviving mutants: `app/api/routes.py` 7, `app/core/favorites.py` 6, `app/scheduler/jobs.py` 5, `app/core/status.py` 2, `app/core/playback.py` 1; all exit 1, 45–81 s each (the full pytest suite takes 5.5 s)
