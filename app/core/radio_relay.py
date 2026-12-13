@@ -39,8 +39,6 @@ class Session(TypedDict):
 
 
 def stream_url(saved_url: str) -> str:
-    # Known equivalent aliases, otherwise use an explicitly saved MP3 URL exactly.
-    # The suffix is eligibility only: transport must validate actual MPEG frames.
     if saved_url == CHOM_LEGACY_AAC_URL:
         return CHOM_MP3_URL
     if saved_url == radio_hls.SAVED_URL:
@@ -116,12 +114,11 @@ def close(session: Session, reason: str = 'canceled') -> None:
         ended = {key: session[key] for key in (
             'device_id', 'speaker_ip', 'owner', 'station_id', 'schedule_name',
             'saved_url', 'url')}
-    # Never hold the registry lock across socket cleanup or a playback callback.
     if upstream is not None:
         try:
             upstream.close()
         except Exception:
-            pass  # Continue revoking the downstream even if transport cleanup failed.
+            pass
     if downstream is not None:
         try:
             downstream.shutdown(socket.SHUT_RDWR)
@@ -221,7 +218,7 @@ def consumer(token: str, peer: str | None, downstream: Any) -> tuple[Iterator[by
         reason = 'radio_client_disconnected'
         try:
             session['connected'].set()
-            yield b''  # Send HTTP headers without a single audio byte.
+            yield b''
             if not session['gate'].wait(30) or not active(session):
                 reason = 'radio_gate_not_released'
                 return
