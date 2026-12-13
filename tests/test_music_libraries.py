@@ -244,7 +244,7 @@ def test_failed_intent_persistence_prevents_native_write(rig, monkeypatch):
     assert not rig['writes']
 
 
-def test_startup_imports_existing_registrations_and_retains_offline(rig):
+def test_startup_imports_preexisting_native_nas_registrations_and_retains_offline(rig):
     rig['sources'][A['ip']] = [copy.deepcopy(SOURCE)]
     ml.check_all()
     assert ml.get(rig['key'])['observations']['A']['state'] == 'ready'
@@ -355,7 +355,7 @@ def test_removal_retains_reviewed_slot_impacts_if_firmware_clears_presets(rig, m
     assert (('A',), {'slot': 3, 'reason': 'library_removed'}) in rig['pauses']
 
 
-def test_delayed_propagation_still_pauses_later_missing_registration(rig):
+def test_delayed_firmware_propagation_still_pauses_later_missing_registration(rig):
     for ip in rig['sources']:
         rig['sources'][ip] = [SOURCE]
     ml.check_all()
@@ -462,3 +462,39 @@ def test_api_writes_require_confirmation_and_same_origin(rig):
 
 
 NATIVE_RESPONSE = ml._response
+
+
+@pytest.mark.parametrize('value', [None, 7])
+def test_non_text_server_identity_is_refused_as_a_library_error(value):
+    with pytest.raises(ml.LibraryError):
+        ml.server_identity(value)
+
+
+def test_native_read_is_not_judged_as_a_write_acknowledgment(rig, monkeypatch):
+    body = b'<ListMediaServersResponse>listing</ListMediaServersResponse>'
+    monkeypatch.setattr(ml.command_session, 'get', lambda *a, **k: NativeResponse(body))
+    assert NATIVE_RESPONSE(A, '/listMediaServers').text == 'listing'
+
+
+def test_check_says_when_a_registration_was_not_applied_or_remains_unknown(rig, monkeypatch):
+    def lost(found, endpoint, data=None):
+        raise Timeout()
+    monkeypatch.setattr(ml, '_response', lost)
+    ml.add(rig['key'], A['name'], 'A', confirmed=True)
+    assert 'was not applied' in ml.check(rig['key'])['message']
+    rig['sources'][A['ip']] = None
+    assert 'remains unknown' in ml.check(rig['key'])['message']
+
+
+def test_check_confirms_an_observed_removal(rig):
+    rig['sources'][A['ip']] = [SOURCE]
+    ml.check_all()
+    plan = ml.removal_plan(rig['key'], A['name'], 'A')
+    ml.remove(rig['key'], plan['plan_id'], confirmed=True)
+    assert 'Removal observed' in ml.check(rig['key'])['message']
+
+
+def test_native_write_acknowledged_by_endpoint_name_is_accepted(rig, monkeypatch):
+    body = b'<status>/setMusicServiceAccount</status>'
+    monkeypatch.setattr(ml.command_session, 'post', lambda *a, **k: NativeResponse(body))
+    assert NATIVE_RESPONSE(A, '/setMusicServiceAccount', b'<credentials/>').tag == 'status'
