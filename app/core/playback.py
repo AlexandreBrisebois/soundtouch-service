@@ -417,13 +417,6 @@ def begin_radio_off(speaker: str, schedule_name: str | None, device_id: str | No
         return None
 
 
-def begin_nonradio_schedule_off(speaker: str, schedule_name: str, device_id: str | None) -> Operation | None:
-    with _lock:
-        if has_radio(speaker, device_id):
-            return None
-        return begin(speaker, schedule_name, device_id)
-
-
 def begin_station_stop(speaker: str, device_id: str, station_id: str,
                        operation_id: str) -> Operation | None:
     """Compare the exact listening owner before transferring any ownership."""
