@@ -4,18 +4,17 @@ Only fresh device readback establishes speaker-reported Playing, never audibilit
 No command is retried. Failed/ambiguous writes leave volume as-is, without rollback.
 """
 import copy
-import math
 import threading
 import time
 import uuid
 from typing import Any, Callable, Mapping, TypedDict
 
-from app.core import control, discovery, status
+from app.core import control, discovery, quarantine, status
+from app.core.fade import next_fade_target as _next_fade_target
 
 START_DEADLINE_SECONDS = 30.0
 RECOVERY_DEADLINE_SECONDS = 15.0
 MAX_FADE_SECONDS = 3600.0
-SHUTDOWN_SETTLE_SECONDS = 60.0
 TERMINAL = {'completed', 'playing', 'failed', 'unknown', 'skipped', 'canceled'}
 
 
@@ -46,7 +45,6 @@ _write_locks: dict[str, threading.RLock] = {}
 _bindings: dict[str, str] = {}
 _device_owners: dict[str, Operation] = {}
 _radio_idle: dict[str, dict[str, Any]] = {}
-_quarantined: set[str] = set()
 
 
 def reset() -> None:
@@ -62,17 +60,7 @@ def reset() -> None:
         _bindings.clear()
         _device_owners.clear()
         _radio_idle.clear()
-        _quarantined.clear()
-
-
-def quarantine(operation_id: str) -> None:
-    with _lock:
-        _quarantined.add(operation_id)
-
-
-def quarantined(operation_id: str | None) -> bool:
-    with _lock:
-        return operation_id in _quarantined
+        quarantine.clear()
 
 
 def last(speaker: str) -> dict[str, Any] | None:
@@ -249,85 +237,6 @@ def _preempt_fade_up(op: Operation) -> threading.Event | None:
     elif not op['volume_done'].is_set():
         return op['volume_done']
     return None
-
-
-def _speaker_operation(speaker: str) -> Operation | None:
-    with _lock:
-        op = _device_owners.get(_bindings.get(speaker, '')) or _operations.get(speaker)
-        return op if op is not None and current(op) else None
-
-
-def _audio_replaced(op: Operation) -> bool:
-    """True only when fresh evidence contradicts a finished occurrence."""
-    if op['outcome'].get('radio_mode') == 'relay':
-        return False
-    device = discovery.resolve_device(op['speaker'], op['device_id'])
-    if not device:
-        return False
-    data = status.get_now_playing(device['ip'], timeout=5.0)
-    state = data.get('status', '').upper()
-    if data.get('device_id') != op['device_id'] or state not in {
-            'STANDBY', 'PLAYING', 'BUFFERING', 'PAUSED', 'STOPPED'}:
-        return False
-    if state == 'STANDBY':
-        return True
-    volume = status.get_volume(device['ip'], timeout=5.0)
-    if volume not in (None, op['expected_volume'], op['pending_volume']):
-        return True
-    op['deadline'] = time.monotonic() + 5.0
-    return not _matches_op(op, data, device['ip'])
-
-
-def _other_routine(speaker: str, schedule_name: str) -> str | None:
-    """Name why another routine's automatic occurrence keeps this speaker."""
-    op = _speaker_operation(speaker)
-    if (op is None or not op['outcome'].get('automatic_schedule')
-            or op['outcome'].get('schedule_name') == schedule_name):
-        return None
-    if not op['outcome']['terminal']:
-        return ('other_routine_owns_speaker' if op['outcome'].get('schedule_playback_verified')
-                else 'other_routine_starting')
-    if not schedule_owner(op['speaker'], op['outcome']['operation_id']) or _audio_replaced(op):
-        return None
-    return 'other_routine_owns_speaker'
-
-
-def _shutting_down(speaker: str) -> bool:
-    """A second shutdown could send a second POWER toggle and wake the speaker."""
-    op = _speaker_operation(speaker)
-    if op is None or not (op['mode'] in {'off', 'relay_stop'}
-                          or op['outcome'].get('scheduled_shutdown')):
-        return False
-    return not op['outcome']['terminal'] or (
-        op['outcome'].get('shutdown_state') == 'unknown'
-        and time.time() - op['outcome']['updated_at'] < SHUTDOWN_SETTLE_SECONDS)
-
-
-def begin_routine_off(speaker: str, operation_id: str | None,
-                      schedule: Mapping[str, Any]) -> tuple[Operation | None, str]:
-    """OFF for a non-radio routine takes whatever plays, unless another routine owns it."""
-    if quarantined(operation_id):
-        return None, 'shutdown_ownership_unconfirmed'
-    other = _other_routine(speaker, schedule['name'])
-    if other is not None:
-        return None, other
-    wait_event: threading.Event | None = None
-    with _lock:
-        previous = _speaker_operation(speaker)
-        if previous is not None and previous['mode'] == 'on' and not previous['outcome']['terminal']:
-            wait_event = _preempt_fade_up(previous)
-    if wait_event is not None:
-        wait_event.wait(timeout=8.5)
-    with _lock:
-        if _shutting_down(speaker):
-            return None, 'shutdown_already_in_progress'
-        op = begin(speaker, schedule['name'], schedule.get('speaker_id'), preserve_radio=True)
-        op['outcome'].update(stops_operation_id=operation_id, scheduled_shutdown=True,
-                             adopts_current_audio=True, fade_state='pending',
-                             shutdown_state='pending')
-        if schedule.get('fade_curve'):
-            op['outcome']['fade_curve'] = schedule['fade_curve']
-        return op, 'end_queued'
 
 
 def begin_schedule_off(speaker: str, operation_id: str, schedule: Mapping[str, Any]) -> Operation | None:
@@ -930,7 +839,7 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
             with _lock:
                 op['outcome']['in_flight'] = False
         if not confirmed:
-            quarantine(op['outcome']['operation_id'])
+            quarantine.mark(op['outcome']['operation_id'])
             finish(op, 'unknown', 'command_not_confirmed')
             return False
         return current(op)
@@ -1174,50 +1083,6 @@ def _volume(op: Operation, value: int) -> bool:
         return current(op)
     finally:
         op['volume_done'].set()
-
-
-def _next_fade_target(
-    start_vol: int,
-    end_vol: int,
-    current_vol: int,
-    elapsed: float,
-    duration: float,
-    *,
-    curve: str = 'linear',
-) -> tuple[int, float]:
-    """Compute the next monotonic fade target and due offset from elapsed time."""
-    if duration <= 0.0:
-        return end_vol, 0.0
-    if curve == 'gentle':
-        progress = min(1.0, max(0.0, elapsed) / duration)
-        if start_vol < end_vol:
-            total = end_vol - start_vol
-            exponent = 1.6
-            steps_elapsed = min(total, int(math.floor((progress ** exponent) * total + 1e-9)))
-            target = max(current_vol + 1, min(end_vol, start_vol + steps_elapsed))
-            due = duration * (((target - start_vol) / total) ** (1.0 / exponent))
-            return target, due
-        total = start_vol - end_vol
-        if total <= 0:
-            return end_vol, 0.0
-        exponent = 1.4
-        steps_elapsed = min(total, int(math.floor((progress ** exponent) * total + 1e-9)))
-        target = min(current_vol - 1, max(end_vol, start_vol - steps_elapsed))
-        due = duration * (((start_vol - target) / total) ** (1.0 / exponent))
-        return target, due
-    if start_vol < end_vol:
-        total = end_vol - start_vol
-        steps_elapsed = min(total, int(math.floor(max(0.0, elapsed) * total / duration + 1e-9)))
-        target = max(current_vol + 1, min(end_vol, start_vol + steps_elapsed))
-        due = duration * (target - start_vol) / total
-        return target, due
-    total = start_vol - end_vol
-    if total <= 0:
-        return end_vol, 0.0
-    steps_elapsed = min(total, int(math.floor(max(0.0, elapsed) * total / duration + 1e-9)))
-    target = min(current_vol - 1, max(end_vol, start_vol - steps_elapsed))
-    due = duration * (start_vol - target) / total
-    return target, due
 
 
 def run_on(op: Operation, preset: int | None, volume: int, source: str | None = None,

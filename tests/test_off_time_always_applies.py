@@ -5,8 +5,9 @@ from concurrent.futures import Future
 
 import pytest
 
-from app.core import library, playback
-from app.scheduler import jobs
+from app.core import library, playback, quarantine, routine_off
+from app.scheduler import jobs, scheduled_off
+from tests.test_radio_relay import device as device, radio as radio, start
 
 NAS = {'source': 'STORED_MUSIC', 'sourceAccount': 'nas/0', 'location': 'album/1'}
 MANUAL = {'source': 'SPOTIFY', 'sourceAccount': 'me', 'location': 'playlist/9'}
@@ -528,7 +529,7 @@ def test_off_waits_for_the_fade_up_write_in_flight(monkeypatch, speaker):
     seen = []
     monkeypatch.setattr(op['volume_done'], 'wait',
                         lambda timeout: seen.append((op['preempt_fade_up'], playback.current(op))))
-    off, reason = playback.begin_routine_off('Room', None, routine())
+    off, reason = routine_off.begin('Room', None, routine(), False)
     assert seen == [(True, True)]
     assert reason == 'end_queued' and off is not None
 
@@ -583,3 +584,33 @@ def test_radio_end_reports_ownership_lost_before_it_runs(monkeypatch, speaker):
     monkeypatch.setattr(jobs, '_scheduled_ends', {'op': entry})
     jobs._execute_scheduled_off('Room', settings, 'op', 0)
     assert (entry['state'], entry['reason']) == ('skipped', 'schedule_no_longer_owner')
+
+
+def test_quarantine_is_forgotten_on_reset():
+    quarantine.mark('op')
+    assert quarantine.holds('op') and not quarantine.holds('other')
+    quarantine.clear()
+    assert not quarantine.holds('op')
+
+
+def test_off_is_due_only_at_its_minute_and_once_a_day():
+    monday_0730 = real_time.mktime((2026, 10, 19, 7, 30, 0, 0, 0, -1))
+    settings = routine(on=None, days=['monday'])
+    ran = {'speaker': 'Room', 'schedule': settings, 'end': monday_0730}
+
+    def due(ends, speaker_name='Room', minute='07:30'):
+        return scheduled_off.routine_off_due(speaker_name, settings, monday_0730, minute, ends)
+
+    assert due([])
+    assert not due([], minute='07:31')
+    assert not due([ran])
+    assert due([ran], speaker_name='Office')
+    assert due([{**ran, 'end': monday_0730 - 86400.0}])
+
+
+def test_off_takes_over_manual_relay_radio(device, radio):
+    start(schedule='Test station')
+    off, _ = routine_off.begin('A', None, routine(speaker_id='A'), False)
+    playback.run_off(off, 0)
+    assert device[1][-2:] == [('A', 'Stop'), ('A', 'power')]
+    assert playback.last('A')['reason'] == 'speaker_reported_standby'

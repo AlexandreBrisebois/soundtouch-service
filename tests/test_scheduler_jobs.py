@@ -1,5 +1,5 @@
 from app.core import playback
-from app.scheduler import jobs
+from app.scheduler import jobs, scheduled_off
 from tests.test_playback_operations import device as device
 import json
 import logging
@@ -382,7 +382,7 @@ def test_occurrence_end_pairs_overnight_with_start_day(scheduler_timezone):
     schedule = jobs.get_default_config()['Target Speaker 1'][0]
     schedule.update(on_time='23:00', off_time='01:00', days=['monday'])
     start = datetime(2026, 11, 3, 4, 0, tzinfo=timezone.utc).timestamp()
-    end = jobs._occurrence_end(start, schedule)
+    end = scheduled_off.occurrence_end(start, schedule)
     assert datetime.fromtimestamp(end).strftime('%A %Y-%m-%d %H:%M') == 'Tuesday 2026-11-03 01:00'
 
 
@@ -391,10 +391,10 @@ def test_occurrence_end_shifts_spring_gap_and_selects_first_fold(scheduler_timez
     schedule = jobs.get_default_config()['Target Speaker 1'][0]
     schedule.update(on_time='23:00', off_time='02:30')
     spring = datetime(2026, 3, 8, 4, 0, tzinfo=timezone.utc).timestamp()
-    assert datetime.fromtimestamp(jobs._occurrence_end(spring, schedule)).strftime('%H:%M') == '03:00'
+    assert datetime.fromtimestamp(scheduled_off.occurrence_end(spring, schedule)).strftime('%H:%M') == '03:00'
     schedule['off_time'] = '01:30'
     fall = datetime(2026, 11, 1, 3, 0, tzinfo=timezone.utc).timestamp()
-    end = jobs._occurrence_end(fall, schedule)
+    end = scheduled_off.occurrence_end(fall, schedule)
     assert datetime.fromtimestamp(end, timezone.utc).strftime('%H:%M') == '05:30'
 
 
