@@ -15,6 +15,7 @@ from app.core import control, discovery, status
 START_DEADLINE_SECONDS = 30.0
 RECOVERY_DEADLINE_SECONDS = 15.0
 MAX_FADE_SECONDS = 3600.0
+SHUTDOWN_SETTLE_SECONDS = 60.0
 TERMINAL = {'completed', 'playing', 'failed', 'unknown', 'skipped', 'canceled'}
 
 
@@ -45,6 +46,7 @@ _write_locks: dict[str, threading.RLock] = {}
 _bindings: dict[str, str] = {}
 _device_owners: dict[str, Operation] = {}
 _radio_idle: dict[str, dict[str, Any]] = {}
+_quarantined: set[str] = set()
 
 
 def reset() -> None:
@@ -60,6 +62,17 @@ def reset() -> None:
         _bindings.clear()
         _device_owners.clear()
         _radio_idle.clear()
+        _quarantined.clear()
+
+
+def quarantine(operation_id: str) -> None:
+    with _lock:
+        _quarantined.add(operation_id)
+
+
+def quarantined(operation_id: str | None) -> bool:
+    with _lock:
+        return operation_id in _quarantined
 
 
 def last(speaker: str) -> dict[str, Any] | None:
@@ -228,6 +241,95 @@ def _resolve_pending_schedule_volume(speaker: str, operation_id: str) -> None:
             op['pending_volume'] = None
 
 
+def _preempt_fade_up(op: Operation) -> threading.Event | None:
+    """Stop further fade-up writes and return the event of one still in flight."""
+    op['preempt_fade_up'] = True
+    if op['pending_volume'] is None:
+        op['changed'].set()
+    elif not op['volume_done'].is_set():
+        return op['volume_done']
+    return None
+
+
+def _speaker_operation(speaker: str) -> Operation | None:
+    with _lock:
+        op = _device_owners.get(_bindings.get(speaker, '')) or _operations.get(speaker)
+        return op if op is not None and current(op) else None
+
+
+def _audio_replaced(op: Operation) -> bool:
+    """True only when fresh evidence contradicts a finished occurrence."""
+    if op['outcome'].get('radio_mode') == 'relay':
+        return False
+    device = discovery.resolve_device(op['speaker'], op['device_id'])
+    if not device:
+        return False
+    data = status.get_now_playing(device['ip'], timeout=5.0)
+    state = data.get('status', '').upper()
+    if data.get('device_id') != op['device_id'] or state not in {
+            'STANDBY', 'PLAYING', 'BUFFERING', 'PAUSED', 'STOPPED'}:
+        return False
+    if state == 'STANDBY':
+        return True
+    volume = status.get_volume(device['ip'], timeout=5.0)
+    if volume not in (None, op['expected_volume'], op['pending_volume']):
+        return True
+    op['deadline'] = time.monotonic() + 5.0
+    return not _matches_op(op, data, device['ip'])
+
+
+def _other_routine(speaker: str, schedule_name: str) -> str | None:
+    """Name why another routine's automatic occurrence keeps this speaker."""
+    op = _speaker_operation(speaker)
+    if (op is None or not op['outcome'].get('automatic_schedule')
+            or op['outcome'].get('schedule_name') == schedule_name):
+        return None
+    if not op['outcome']['terminal']:
+        return ('other_routine_owns_speaker' if op['outcome'].get('schedule_playback_verified')
+                else 'other_routine_starting')
+    if not schedule_owner(op['speaker'], op['outcome']['operation_id']) or _audio_replaced(op):
+        return None
+    return 'other_routine_owns_speaker'
+
+
+def _shutting_down(speaker: str) -> bool:
+    """A second shutdown could send a second POWER toggle and wake the speaker."""
+    op = _speaker_operation(speaker)
+    if op is None or not (op['mode'] in {'off', 'relay_stop'}
+                          or op['outcome'].get('scheduled_shutdown')):
+        return False
+    return not op['outcome']['terminal'] or (
+        op['outcome'].get('shutdown_state') == 'unknown'
+        and time.time() - op['outcome']['updated_at'] < SHUTDOWN_SETTLE_SECONDS)
+
+
+def begin_routine_off(speaker: str, operation_id: str | None,
+                      schedule: Mapping[str, Any]) -> tuple[Operation | None, str]:
+    """OFF for a non-radio routine takes whatever plays, unless another routine owns it."""
+    if quarantined(operation_id):
+        return None, 'shutdown_ownership_unconfirmed'
+    other = _other_routine(speaker, schedule['name'])
+    if other is not None:
+        return None, other
+    wait_event: threading.Event | None = None
+    with _lock:
+        previous = _speaker_operation(speaker)
+        if previous is not None and previous['mode'] == 'on' and not previous['outcome']['terminal']:
+            wait_event = _preempt_fade_up(previous)
+    if wait_event is not None:
+        wait_event.wait(timeout=8.5)
+    with _lock:
+        if _shutting_down(speaker):
+            return None, 'shutdown_already_in_progress'
+        op = begin(speaker, schedule['name'], schedule.get('speaker_id'), preserve_radio=True)
+        op['outcome'].update(stops_operation_id=operation_id, scheduled_shutdown=True,
+                             adopts_current_audio=True, fade_state='pending',
+                             shutdown_state='pending')
+        if schedule.get('fade_curve'):
+            op['outcome']['fade_curve'] = schedule['fade_curve']
+        return op, 'end_queued'
+
+
 def begin_schedule_off(speaker: str, operation_id: str, schedule: Mapping[str, Any]) -> Operation | None:
     """Atomically transfer only the exact verified automatic occurrence to OFF."""
     from app.core import radio_relay
@@ -238,11 +340,7 @@ def begin_schedule_off(speaker: str, operation_id: str, schedule: Mapping[str, A
             if (previous['outcome'].get('schedule_name') == schedule.get('name')
                     and (not schedule.get('speaker_id') or previous['device_id'] == schedule['speaker_id'])
                     and not previous['outcome'].get('terminal')):
-                previous['preempt_fade_up'] = True
-                if previous['pending_volume'] is None:
-                    previous['changed'].set()
-                elif not previous['volume_done'].is_set():
-                    wait_event = previous['volume_done']
+                wait_event = _preempt_fade_up(previous)
     if wait_event is not None:
         wait_event.wait(timeout=8.5)
     _resolve_pending_schedule_volume(speaker, operation_id)
@@ -832,6 +930,7 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
             with _lock:
                 op['outcome']['in_flight'] = False
         if not confirmed:
+            quarantine(op['outcome']['operation_id'])
             finish(op, 'unknown', 'command_not_confirmed')
             return False
         return current(op)
@@ -956,9 +1055,13 @@ def _same_session(op: Operation, data: status.PlaybackState) -> bool:
         allowed_status = (current_status in {'PLAYING', 'BUFFERING'}
                           if op['initial_state'] in {'PLAYING', 'BUFFERING'}
                           else current_status == op['initial_state'])
-        if op['outcome'].get('scheduled_shutdown'):
+        adopted = op['outcome'].get('adopts_current_audio')
+        if op['outcome'].get('scheduled_shutdown') and not adopted:
             return _matches_op(op, data) and allowed_status
         actual = data.get('content_identity') or {'source': data.get('source_type', '')}
+        if adopted and expected.get('source') == 'STORED_MUSIC':
+            return allowed_status and all(
+                actual.get(key) == expected.get(key) for key in ('source', 'sourceAccount'))
         return bool(expected.get('source')) and actual == expected and allowed_status
     return _matches_op(op, data) and current_status in {'PLAYING', 'BUFFERING'}
 

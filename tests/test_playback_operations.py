@@ -641,13 +641,40 @@ def test_older_nonradio_schedule_off_cannot_steal_native_radio_operation(device,
     from app.scheduler import jobs
     op = playback.begin('Room', 'New radio', 'ABC')
     playback._resolve(op)
-    op['outcome'].update(radio_mode='native', station_id='id', state='playing', terminal=True)
+    op['outcome'].update(radio_mode='native', station_id='id', state='playing', terminal=True,
+                         automatic_schedule=True, schedule_playback_verified=True)
+    op['expected'] = {'source': 'LOCAL_INTERNET_RADIO', 'location': 'station'}
+    op['expected_volume'] = 15
+    device[0].update(status='Playing', source_type='LOCAL_INTERNET_RADIO',
+                     content_identity=dict(op['expected']))
     monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', object())
+    monkeypatch.setattr(jobs, 'submit_background_task', lambda callback, *args: callback(*args) or True)
     result = jobs.queue_off('Room', {'name': 'Old NAS', 'speaker_id': 'ABC', 'fade_out_duration': 0})
-    assert result['state'] == 'skipped'
+    assert result['state'] == 'accepted'
     assert playback.current(op)
     assert not device[2]
     skipped = jobs.queue_on('Room', {'name': 'Later preset', 'speaker_id': 'ABC'})
     assert skipped['state'] == 'skipped'
     assert 'operation_id' not in skipped
     assert playback.current(op)
+
+
+def test_nonradio_schedule_off_powers_off_manual_native_radio(device, monkeypatch):
+    from app.scheduler import jobs
+    op = playback.begin('Room', 'New radio', 'ABC')
+    playback._resolve(op)
+    op['outcome'].update(radio_mode='native', station_id='id', state='playing', terminal=True)
+    device[0].update(status='Playing', source_type='LOCAL_INTERNET_RADIO',
+                     content_identity={'source': 'LOCAL_INTERNET_RADIO', 'location': 'station'})
+
+    def power(_, **kw):
+        device[2].append(('power', 1))
+        device[0].update(status='Standby', source_type='STANDBY', content_identity=None)
+        return True
+
+    monkeypatch.setattr(playback.control, 'power_action', power)
+    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', object())
+    monkeypatch.setattr(jobs, 'submit_background_task', lambda callback, *args: callback(*args) or True)
+    jobs.queue_off('Room', {'name': 'Old NAS', 'speaker_id': 'ABC', 'fade_out_duration': 0})
+    assert device[2] == [('power', 1)]
+    assert playback.last('Room')['state'] == 'completed'

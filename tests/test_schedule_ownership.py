@@ -185,7 +185,7 @@ def test_scheduled_nas_preset_tolerates_buffering_and_fades_to_standby(lifecycle
     assert calls[-1] == ('power', 1)
 
 
-def test_scheduled_collection_tracks_verified_children_and_rejects_unrelated_same_label(lifecycle, monkeypatch):
+def test_scheduled_collection_off_applies_to_collection_tracks_and_replacement_audio(lifecycle, monkeypatch):
     clock, state, volume, calls, run_all = lifecycle
     binding = {
         'version': 1, 'library_id': 'lib-1', 'speaker_id': 'ABC',
@@ -254,9 +254,9 @@ def test_scheduled_collection_tracks_verified_children_and_rejects_unrelated_sam
     clock[0] = end_time2
     jobs._reconcile_ends(end_time2)
     run_all()
-    assert calls == before
-    assert playback.last('Room')['state'] == 'canceled'
-    assert jobs._scheduled_ends[outcome2['operation_id']]['state'] == 'canceled'
+    assert calls[len(before):] == [('volume', 2), ('volume', 1), ('volume', 0), ('power', 1)]
+    assert playback.last('Room')['state'] == 'completed'
+    assert jobs._scheduled_ends[outcome2['operation_id']]['state'] == 'completed'
 
 
 def test_scheduled_native_radio_full_lifecycle(lifecycle, monkeypatch):

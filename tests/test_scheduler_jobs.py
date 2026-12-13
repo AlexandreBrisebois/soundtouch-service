@@ -421,6 +421,7 @@ def test_reconcile_retries_worker_reservation_and_shortens_missed_fade(monkeypat
 
 def test_reconcile_never_adopts_replacement_session(monkeypatch):
     schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule['station_id'] = 'b' * 32
     end = {'speaker': 'Room', 'schedule': schedule, 'end': 100.0,
            'state': 'pending', 'reason': None, 'late_seconds': 0.0}
     monkeypatch.setattr(jobs, '_scheduled_ends', {'old': end})
@@ -445,6 +446,7 @@ def test_capture_end_keeps_original_schedule_after_edit(monkeypatch, scheduler_t
 
 def test_end_worker_does_not_claim_success_when_lease_unconfirmed(monkeypatch):
     schedule = jobs.get_default_config()['Target Speaker 1'][0]
+    schedule['station_id'] = 'b' * 32
     end = {'speaker': 'Room', 'schedule': schedule, 'end': 100.0,
            'state': 'dispatching', 'reason': None, 'late_seconds': 0.0}
     monkeypatch.setattr(jobs, '_scheduled_ends', {'op': end})
@@ -457,7 +459,7 @@ def test_end_worker_does_not_claim_success_when_lease_unconfirmed(monkeypatch):
 
 def test_off_only_runtime_explains_why_audio_is_not_adopted(monkeypatch):
     schedule = jobs.get_default_config()['Target Speaker 1'][0]
-    schedule['on_time'] = None
+    schedule.update(on_time=None, station_id='b' * 32)
     monkeypatch.setattr(jobs, 'current_config', {'Room': [schedule]})
     monkeypatch.setattr(jobs, '_scheduled_ends', {})
     runtime = jobs.get_schedule_runtime('Room')[0]
@@ -581,9 +583,9 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
         pool2.shutdown(wait=True)
     finally:
         monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', None)
-    assert power_calls == []
-    assert playback.last('Room')['state'] == 'canceled'
-    assert playback.last('Room')['reason'] == 'volume_changed'
+    assert power_calls == ['10.0.0.5']
+    assert playback.last('Room')['state'] == 'completed'
+    assert playback.last('Room')['reason'] == 'speaker_reported_standby'
 
 
 class InlinePool:
