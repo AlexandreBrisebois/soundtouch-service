@@ -54,7 +54,6 @@ def _find(ip: str, source: dict[str, Any], parent: dict[str, Any] | None,
           wanted: dict[str, Any], deadline: float) -> dict[str, Any]:
     matches: list[dict[str, Any]] = []
     start: int | None = 1
-    # Bounded resolution must finish the search to exclude duplicate names.
     for _ in range(20):
         if start is None:
             break

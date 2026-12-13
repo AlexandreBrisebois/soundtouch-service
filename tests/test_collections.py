@@ -131,3 +131,31 @@ def test_same_name_replacement_cannot_inherit_a_direct_schedule(rig, monkeypatch
         'items': [{**ITEM, 'location': 'different-native-object'}], 'next_start': None})
     with pytest.raises(ValueError, match='identity changed'):
         collections.resolve(BINDING, 'Room')
+
+
+def test_binding_keeps_ancestors_from_the_same_source_account_only(rig):
+    parent = {**ITEM, 'location': 'parent'}
+    accepted = collections.validate_binding({**BINDING, 'ancestors': [parent]})
+    assert accepted['ancestors'][0]['location'] == 'parent'
+    with pytest.raises(ValueError, match='conflicting source accounts'):
+        collections.validate_binding({**BINDING, 'ancestors': [{**parent, 'sourceAccount': 'other/0'}]})
+
+
+def test_resolution_needs_both_name_and_type_to_match(rig, monkeypatch):
+    playlist = {**ITEM, 'type': 'playlist', 'location': 'same-name-playlist'}
+    monkeypatch.setattr(library, 'navigate', lambda *args: {
+        'items': [playlist, copy.deepcopy(ITEM)], 'next_start': None})
+    assert collections.resolve(BINDING, 'Room')['location'] == ITEM['location']
+
+
+def test_collection_that_stopped_being_playable_is_refused(rig, monkeypatch):
+    monkeypatch.setattr(library, 'navigate', lambda *args: {
+        'items': [{**ITEM, 'playable': False}], 'next_start': None})
+    with pytest.raises(ValueError, match='no longer playable'):
+        collections.resolve(BINDING, 'Room')
+
+
+def test_chosen_collection_is_remembered_as_a_collection(rig):
+    selected = collections.choose({'collection': BINDING, 'speaker': 'Room'})
+    stored = favorites._lookup(selected['browse_item_id'], 'item', 'ABC')
+    assert stored['is_collection'] is True and stored['is_dir'] is True
