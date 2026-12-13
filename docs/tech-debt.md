@@ -10,13 +10,14 @@ hit ÷ effort. Remove an entry when it is cleared.
 | Unrequested comments | 235 in 45 files (`code-comments` baseline) | TD-6 |
 | Skipped tests | 4 skip sites in 4 files; 1 test runs nowhere | TD-7 |
 | Flaky tests | 0 confirmed; no repeat-run hunt was made | none |
-| Dead code | 9 functions, 3 CSS classes, 1 script | TD-8, TD-9, TD-10 |
+| Dead code | 9 functions, 3 CSS classes | TD-8, TD-9 |
 
 ## Ranked findings
 
 ### TD-1: CI on main is red and the production image does not build
 
 - Evidence: `gh run list --workflow tests.yml --branch main -L 10` → the last 3 runs (2026-12-07 to 12-13) fail in `container-smoke`; `gh run view 49120246011 --log-failed` → `unable to select packages: ffmpeg-8.1.4-r0 breaks: world[ffmpeg=8.1.3-r0]`; `Dockerfile:4`
+- Status: pin moved to 8.1.4-r0 in `39626a4`; the local arm64 build, both smoke commands and `tests/test_radio_hls.py` in the image passed. Left open because `container-smoke` (amd64, in CI) has not run. The owner keeps the exact pin, so this will recur.
 - Cause: an exact Alpine package pin. The package index offers 8.1.4-r0 and no longer satisfies 8.1.3-r0. The pin was already moved once, in `2742542`.
 - Fix: move the pin to `ffmpeg=8.1.4-r0` and correct `docs/ici-radio.md:31`, which still says 8.1.2-r0. Whether to keep an exact pin at all is the owner's decision; keeping it means this recurs.
 - Owned files: `Dockerfile`, `docs/ici-radio.md`
@@ -31,15 +32,6 @@ hit ÷ effort. Remove an entry when it is cleared.
 - Owned files: the source file and its direct tests; one writer per file
 - Done when: the command above → exit 0 for that file, and verify passes
 - Risk: the gate samples 40 mutants, so an edit can change which ones run and reveal more.
-
-### TD-4: The type gate checks 22 of 33 app files
-
-- Evidence: `.venv/bin/mypy` → `no issues found in 22 source files`; `.venv/bin/mypy --no-incremental app` → `no issues found in 33 source files`; `pyproject.toml` `[tool.mypy] files`
-- Cause: a hand-kept file list; new modules are unchecked until someone adds them.
-- Fix: `files = ["app"]`, deleting the list.
-- Owned files: `pyproject.toml`
-- Done when: `.venv/bin/mypy` → 33 source files, no issues, and verify passes
-- Risk: low; all files pass today.
 
 ### TD-5: The most-edited file holds about 2,000 lines of inline script
 
@@ -87,15 +79,6 @@ hit ÷ effort. Remove an entry when it is cleared.
 - Owned files: the five source files, `tests/test_radio_hls.py`, `tests/test_status_parsing.py`
 - Done when: the same searches → 0, and verify passes
 - Risk: low to medium. `zones.py` has no direct test, so editing it fails the mutation gate until one is added.
-
-### TD-10: A manual speaker script is cited as a contract test
-
-- Evidence: `.venv/bin/pytest --collect-only -q tests/test_api.py` → no tests collected; `openspec/specs/device-discovery-and-status/spec.md` lists it under "Contract tests"
-- Cause: a script for a live speaker was named like a test. Run directly, it changes volume, plays a preset, powers the speaker off and edits schedules.
-- Fix: delete it and remove the citation.
-- Owned files: `tests/test_api.py`, `openspec/specs/device-discovery-and-status/spec.md`
-- Done when: `git grep -n "test_api\.py" -- tests openspec/specs` → 0, and verify passes
-- Risk: the owner may use it by hand; ask first. No automated coverage is lost.
 
 ## Not measured
 
