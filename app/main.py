@@ -62,7 +62,6 @@ def create_app():
         static_url_path="/app-static"
     )
     
-    # Initialize OpenAPI specification and Swagger UI on /apidocs/
     Swagger(app_instance, template={
         "info": {
             "title": "SoundTouch Service API",
@@ -77,18 +76,19 @@ def create_app():
     app_instance.register_blueprint(music_libraries_bp)
     app_instance.register_blueprint(station_drafts_bp)
     
-    # Start the background dynamic scheduler as a daemon thread
     jobs.start_daemon()
     
-    # Refresh the discovery cache immediately and attach listeners for newly found speakers.
     discovery.start_device_cache(on_refresh=speaker_cache.start_ws_listeners)
-    # Read registration observations after the initial discovery; never re-add sources.
     jobs.submit_background_task(music_libraries.check_all)
     
     return app_instance
 
-if __name__ == "__main__":
+
+def serve() -> None:
     app_server = create_app()
     port = int(os.environ.get("PORT", 9001))
     app_server.run(host="0.0.0.0", port=port, debug=False)
 
+
+if __name__ == "__main__":
+    serve()
