@@ -379,43 +379,6 @@ def begin(speaker: str, schedule_name: str | None = None,
         return op
 
 
-def begin_radio_off(speaker: str, schedule_name: str | None, device_id: str | None,
-                    station_id: str) -> Operation | None:
-    """Never let a stale routine's OFF stop a later routine or manual session."""
-    from app.core import radio_relay
-    with _lock:
-        previous = _operations.get(speaker)
-        if (previous is not None and current(previous) and previous['recovery'] is not None
-                and previous['outcome']['state'] in {'playing', 'recovery_pending', 'recovering'}
-                and previous['device_id'] == (device_id or previous['device_id'])
-                and previous['outcome'].get('station_id') == station_id
-                and previous['outcome'].get('schedule_name') == schedule_name):
-            old_id = previous['outcome']['operation_id']
-            op = begin(speaker, schedule_name, device_id)
-            op['mode'] = 'recovery_cancel'
-            op['outcome'].update(
-                station_id=station_id, speaker_id=device_id, radio_mode='relay',
-                recovery_state='canceled', stops_operation_id=old_id)
-            return op
-        session = radio_relay.for_device(device_id or _bindings.get(speaker))
-        if session is not None:
-            if session['station_id'] != station_id or session['schedule_name'] != schedule_name:
-                return None
-            return begin(speaker, schedule_name, device_id, preserve_radio=True)
-        previous = _operations.get(speaker)
-        if (previous is not None and current(previous)
-                and previous['outcome'].get('radio_mode') == 'native'
-                and previous['outcome'].get('station_id') == station_id
-                and previous['outcome'].get('schedule_name') == schedule_name
-                and (previous['outcome']['state'] == 'playing' or previous['verified'])):
-            expected, volume = previous['expected'], previous['expected_volume']
-            op = begin(speaker, schedule_name, device_id)
-            op['mode'] = 'native_station_off'
-            op['expected'], op['expected_volume'] = expected, volume
-            return op
-        return None
-
-
 def begin_station_stop(speaker: str, device_id: str, station_id: str,
                        operation_id: str) -> Operation | None:
     """Compare the exact listening owner before transferring any ownership."""

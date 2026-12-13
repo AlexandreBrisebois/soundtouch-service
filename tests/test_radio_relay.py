@@ -140,23 +140,26 @@ def test_relay_http_iterator_never_reads_audio_before_gate(device, monkeypatch):
     cleanup()
 
 
-def test_scheduled_off_transfers_lease_fades_stops_without_power_toggle(device, radio):
-    start()
+def test_scheduled_off_transfers_lease_fades_stops_then_powers_off(device, radio):
+    original = start()
     session = relay.for_device('A')
-    op = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    op = scheduled_off(original)
     assert op is not None and not session['closed'].is_set()
     playback.run_off(op, 0)
-    assert device[1][-2:] == [('A', 'volume', 0), ('A', 'Stop')]
+    assert device[1][-3:] == [('A', 'volume', 0), ('A', 'Stop'), ('A', 'power')]
     assert relay.for_device('A') is None
     assert radio[0][0].closed
-    assert op['outcome']['reason'] == 'radio_stop_acknowledged_source_inactive'
+    assert op['outcome']['reason'] == 'speaker_reported_standby'
 
 
-@pytest.mark.parametrize('schedule,station', [('Different routine', 'station'), ('Morning', 'different')])
-def test_wrong_scheduled_off_never_touches_another_lease(device, radio, schedule, station):
+@pytest.mark.parametrize('schedule,speaker_id', [('Different routine', 'A'), ('Morning', 'B')])
+def test_wrong_scheduled_off_never_touches_another_lease(device, radio, schedule, speaker_id):
     original = start()
+    original['outcome']['automatic_schedule'] = True
+    playback.confirm_schedule_owner(original)
     calls = list(device[1])
-    assert playback.begin_radio_off('A', schedule, 'A', station) is None
+    assert playback.begin_schedule_off('A', original['outcome']['operation_id'],
+                                       {'name': schedule, 'speaker_id': speaker_id}) is None
     assert playback.current(original)
     assert relay.for_device('A') is not None
     assert device[1] == calls
@@ -266,7 +269,7 @@ def test_off_transfer_during_fade_is_not_closed_by_old_worker_finally(device, ra
     off = []
     def wait(op, delay):
         if not off:
-            off.append(playback.begin_radio_off('A', 'Morning', 'A', 'station'))
+            off.append(scheduled_off(op))
         return False
     monkeypatch.setattr(playback, 'wait', wait)
     op = playback.begin('A', 'Morning', 'A')
@@ -277,7 +280,7 @@ def test_off_transfer_during_fade_is_not_closed_by_old_worker_finally(device, ra
     monkeypatch.setattr(playback, 'wait', lambda *a: True)
     playback.run_off(off[0], 0)
     assert radio[0][0].closed
-    assert device[1][-1] == ('A', 'Stop')
+    assert device[1][-2:] == [('A', 'Stop'), ('A', 'power')]
 
 
 def test_upstream_error_is_diagnostic_and_no_device_change(device, radio, monkeypatch):
