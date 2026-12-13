@@ -343,3 +343,29 @@ def test_startup_close_failure_releases_slot(transport, monkeypatch):
         u.open_station_stream('http://radio.example/a')
     assert slots.acquire(blocking=False)
     assert transport[1][0].closed
+
+
+def test_qualified_stream_replaces_startup_deadline_with_idle_timeout(monkeypatch):
+    local, peer = socket.socketpair()
+    monkeypatch.setattr(http.client.HTTPConnection, 'connect', lambda self: setattr(self, 'sock', local))
+    connection = u._Connection('8.8.8.8', 'radio.example', 80, False, time.monotonic() + .05)
+    connection.connect()
+    try:
+        connection.streaming(7)
+        connection.timer.join(1)
+        assert local.gettimeout() == 7
+        peer.send(b'live')
+        assert local.recv(4) == b'live'
+    finally:
+        connection.finish()
+        peer.close()
+
+
+def test_end_of_stream_releases_transport_but_data_does_not(transport):
+    transport[0].append(Response())
+    stream = u.open_station_stream('http://radio.example/a')
+    stream.read_chunk()
+    stream.read_chunk()
+    assert not transport[1][0].closed
+    assert stream.read_chunk() == b''
+    assert transport[1][0].closed
