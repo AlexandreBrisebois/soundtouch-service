@@ -7,10 +7,10 @@ hit ÷ effort. Remove an entry when it is cleared.
 
 | Rule | Count | Entry |
 | --- | --- | --- |
-| Unrequested comments | 111 in 23 files (`code-comments` baseline) | TD-6 |
-| Skipped tests | 1 skip site | TD-7 |
+| Unrequested comments | 109 in 22 files (`code-comments` baseline) | TD-6 |
+| Skipped tests | 0 | none |
 | Flaky tests | 0 confirmed; no repeat-run hunt was made | none |
-| Dead code | 1 function | TD-8 |
+| Dead code | 0 confirmed | none |
 
 ## Ranked findings
 
@@ -31,36 +31,21 @@ hit ÷ effort. Remove an entry when it is cleared.
 - Fix: move one cohesive script block at a time into `app/static/`.
 - Owned files: `app/templates/index.html`, new files under `app/static/`, `tests/test_playback_ui.py`, `app/static/sw.js`
 - Done when: the same count shows each moved block gone from the template, and verify passes
+- Blocker: each new file under `app/static/` must kill every Stryker mutant, which the current UI tests are far from doing (see TD-6)
 - Risk: `tests/test_playback_ui.py` extracts the last inline `<script>` by regex; script order and service worker caching can change behavior.
 
 ## Zero-tolerance entries
 
-### TD-6: 111 unrequested comments remain
+### TD-6: 109 unrequested comments remain
 
-- Evidence: `python3 scripts/harness/ratchet.py` with `.agents/ratchets/code-comments.json` → 111 in 23 files (was 235 in 45)
+- Evidence: `python3 scripts/harness/ratchet.py` with `.agents/ratchets/code-comments.json` → 109 in 22 files (was 235 in 45)
 - Blocked by surviving mutants (measured at `2446b10`; editing the file fails the gate): `app/main.py` 8, `app/core/relay_playback.py` 12, `control.py` 8, `api/favorites.py` 7, `discovery.py` 6, `http_client.py` 5, `music_libraries.py` 5, `collections.py` 4, `radio_relay.py` 4, `station_drafts.py` 4, `library.py` 3, `radio_stream.py` 3, `radio_upstream.py` 3, `direct_radio.py` 2, `speaker_cache.py` 2
-- Blocked by no JavaScript mutation tool: `app/static/{music,presets,stations,sw}.js`, 12 comments
-- Blocked otherwise: `app/core/radio_hls.py` 1 (the `py-except-pass` ratchet counts the handler without it; needs a code change), `tests/test_radio_hls.py` 1 (inside the test TD-7 holds)
+- Blocked by surviving JavaScript mutants: `app/static/{music,presets,stations,sw}.js`, 12 comments. Stryker runs every mutant: `presets.js` 481 of 780 survive, `sw.js` 11 of 11; the other two were not measured
+- Blocked otherwise: `app/core/radio_hls.py` 1 (the `py-except-pass` ratchet counts the handler without it; needs a code change)
 - Not checked: `.github/scripts/docker_release.py` 1, `scripts/container_dev.py` 3
 - Not counted by the ratchet at all: comments in `app/templates/index.html`, CSS, YAML, and trailing JavaScript comments
 - Fix: kill a file's survivors, then delete its comments; move any quirk into a test name
 - Done when: the baseline is empty after `ratchet.py --tighten`, and verify passes
-
-### TD-7: one conditional skip remains
-
-- Evidence: `tests/test_radio_hls.py` skips its real-pipe FFmpeg test off Linux or without FFmpeg; macOS → `1 skipped`
-- Status: the three Node skips are now failures, and the `pytest` CI job installs Node 22 and FFmpeg. The unchanged test passed in an Ubuntu 24.04 arm64 container with FFmpeg 6.1.1. CI itself has not run.
-- Cause: macOS rejects the child's `RLIMIT_AS`, so the real transcoder cannot start there.
-- Fix (awaiting the owner): remove the skip, and on macOS only, start the child with a shim that ignores `RLIMIT_AS`. Trialled in a throwaway clone: the file passed with 0 skipped.
-- Done when: the `skipped-tests` baseline is empty and CI reports 0 skipped
-
-### TD-8: three off tests still exercise a function the app never calls
-
-- Evidence: `git grep -nw begin_radio_off -- app` → only the definition in `app/core/playback.py`; 3 call sites in `tests/test_radio_relay.py`
-- Status: `begin_nonradio_schedule_off`, `auto_on_job` and `auto_off_job` are deleted and their tests moved.
-- Cause: on the live path a scheduled OFF sends POWER after Stop, and does not compare the station. These tests expect no power toggle, and no OFF for a different station.
-- Fix (awaiting the owner): decide both behaviors, update the tests, delete the function
-- Done when: `git grep -nwE "begin_radio_off|begin_nonradio_schedule_off|auto_on_job|auto_off_job" -- app tests` → 0, and verify passes
 
 ## Not measured
 
