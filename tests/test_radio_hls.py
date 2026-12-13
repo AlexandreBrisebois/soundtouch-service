@@ -542,7 +542,7 @@ def one_slot_taken(monkeypatch):
     playlist().replace(b'#EXTINF:6.0,\n', b'', 1),
     playlist(count=2),
     playlist(count=2049),
-])
+], ids=lambda data: f'{len(data)}-bytes')
 def test_playlist_outside_limits_is_refused(data):
     with raised('hls_unsupported_playlist'):
         hls.parse_playlist(data)
@@ -556,7 +556,7 @@ def test_playlist_outside_limits_is_refused(data):
     (playlist().replace(b'TARGETDURATION:7', b'TARGETDURATION:10'), 5),
     (playlist().replace(b'6.0', b'10'), 5),
     (playlist().replace(b'SEQUENCE:100', b'SEQUENCE:000000000100'), 5),
-])
+], ids=lambda value: f'{len(value)}-bytes' if isinstance(value, bytes) else str(value))
 def test_playlist_at_limits_is_accepted(data, count):
     assert len(hls.parse_playlist(data).urls) == count
 
@@ -881,7 +881,8 @@ def test_read_chunk_returns_nothing_when_closed_while_waiting(monkeypatch, clock
 
 @pytest.mark.parametrize('cause', ['ended', 'feed'])
 def test_read_chunk_reports_a_dead_stream(monkeypatch, clock, cause):
-    monkeypatch.setattr(hls, 'os', SimpleNamespace(read=lambda fd, n: b''))
+    output = b'' if cause == 'ended' else b'x'
+    monkeypatch.setattr(hls, 'os', SimpleNamespace(read=lambda fd, n: output))
     fake_selectors(monkeypatch, lambda: [True])
     stream = idle_stream(monkeypatch, FakeProcess(returncode=0))
     if cause == 'feed':
