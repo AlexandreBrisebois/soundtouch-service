@@ -2,10 +2,9 @@
   "baseline": {
     "app/api/routes.py": 1010,
     "app/core/playback.py": 1325,
-    "app/core/relay_playback.py": 507,
     "app/scheduler/jobs.py": 1236,
     "app/static/styles.css": 1585,
-    "app/templates/index.html": 2428
+    "app/templates/index.html": 2364
   },
   "description": "Large source files are swarm choke points: divert new behavior into a focused collaborator instead of growing them.",
   "exclude": [
