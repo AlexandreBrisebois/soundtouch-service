@@ -27,29 +27,18 @@ jobs:
 
   pytest:
     runs-on: ubuntu-latest
+    container: python:${{ matrix.python-version }}-alpine3.24
 
     strategy:
       matrix:
         python-version: ["3.14", "3.15"]
 
     steps:
+      - name: Install FFmpeg, Node.js and Git
+        run: apk add --no-cache ffmpeg nodejs git
+
       - name: Check out repository
         uses: actions/checkout@v7.0.1
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7.0.0
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Install dependencies
         run: |
