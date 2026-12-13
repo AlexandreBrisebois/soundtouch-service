@@ -11,7 +11,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from urllib.parse import urljoin, urlsplit
 
-# Exact saved URLs only: a user-edited URL must not silently select another stream.
 CANDIDATES = {
     'https://live.amperwave.net/direct/vox-wezffmmp3-imc':
         'http://live.amperwave.net/direct/vox-wezffmmp3-imc',
