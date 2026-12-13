@@ -1,6 +1,6 @@
 from app.core import playback
 from app.scheduler import jobs
-from tests.test_playback_operations import device as device  # noqa: F401
+from tests.test_playback_operations import device as device
 import json
 import logging
 from concurrent.futures import Future
