@@ -77,7 +77,7 @@ def test_stable_ancestor_of_main_allowed(repository):
     assert ':latest\n' in release_outputs('refs/tags/v1.2.3', REPOSITORY)
 
 
-def test_mismatched_checkout_rejected_even_for_beta(repository):
+def test_annotated_or_lightweight_tag_not_matching_checkout_rejected_even_for_beta(repository):
     repository('tag', 'v1.2.3-beta.1')
     repository('commit', '--allow-empty', '-qm', 'wrong checkout')
     with pytest.raises(ValueError, match='does not match'):

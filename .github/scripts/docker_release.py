@@ -23,7 +23,6 @@ def release_outputs(ref: str, repository: str) -> str:
         raise ValueError('Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N (N >= 1)')
     if not re.fullmatch(r'[a-z0-9]+(?:[._-][a-z0-9]+)*/soundtouch-service', repository):
         raise ValueError('Expected a Docker Hub namespace/soundtouch-service repository')
-    # Resolve both annotated and lightweight tags; reject missing/mismatched checkout refs.
     commit = subprocess.check_output(
         ['git', 'rev-parse', '--verify', f'{ref}^{{commit}}'], text=True
     ).strip()
