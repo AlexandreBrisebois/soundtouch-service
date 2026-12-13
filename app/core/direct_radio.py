@@ -119,7 +119,6 @@ def _idle(op: playback.Operation) -> bytes:
     if not (source == 'STANDBY' or
             (source == 'INVALID_SOURCE' and state in ('', 'UNKNOWN')) or state == 'STOP_STATE'):
         raise TestError('direct_speaker_not_idle')
-    # Compare relevant content only; unrelated metadata timestamps can change.
     content = value.find('ContentItem')
     return repr((source, state, ET.tostring(content) if content is not None else b'')).encode()
 
@@ -162,7 +161,6 @@ def run(op: playback.Operation, saved_url: str) -> None:
     playback.finish(op, 'starting', 'checking_direct_radio')
     if playback._resolve(op) is None:
         return
-    # Includes stream qualification, preflight and cleanup. Never extend on retries.
     op['deadline'] = time.monotonic() + 60
     selected = False
     playback.update_outcome(op, physical_stop_may_be_needed=False, warning=WARNING)
@@ -173,7 +171,6 @@ def run(op: playback.Operation, saved_url: str) -> None:
             raise TestError('direct_initial_volume_too_high')
         _ungrouped(op)
         _capabilities(op)
-        # Verify the actual transport route responds before any writes.
         _soap(_address(op), 'GetPositionInfo', playback._budget(op, 2))
         _soap(_address(op), 'GetTransportInfo', playback._budget(op, 2))
 
@@ -182,7 +179,7 @@ def run(op: playback.Operation, saved_url: str) -> None:
             _ungrouped(op)
             if _idle(op) != initial or _volume(op) != initial_volume or not playback.current(op):
                 raise TestError('direct_preflight_changed')
-            selected = True  # A failed request might still have reached the speaker.
+            selected = True
             playback.update_outcome(op, physical_stop_may_be_needed=True)
             _soap(_address(op), 'SetAVTransportURI', playback._budget(op, 2),
                   CurrentURI=url, CurrentURIMetaData='')
@@ -224,7 +221,5 @@ def run(op: playback.Operation, saved_url: str) -> None:
     except TestError as error:
         playback.finish(op, 'unknown', str(error))
     except (radio_stream.StreamError, RequestException, ET.ParseError, ValueError):
-        # No cleanup on lost identity/ownership or uncertain commands; stale tests
-        # must never stop a newer station or undo a person's volume/source change.
         playback.finish(op, 'unknown', 'direct_test_unconfirmed_physical_stop_may_be_needed'
                         if selected else 'direct_test_preflight_failed')

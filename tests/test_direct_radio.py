@@ -112,7 +112,7 @@ def test_idle_states_are_accepted_for_manual_test(device, source, bose):
     assert run()['state'] == 'completed'
 
 
-def test_preflight_changes_inside_write_lock_refuse_selection(device, monkeypatch):
+def test_idle_content_or_volume_changed_inside_write_lock_refuses_selection(device, monkeypatch):
     original = radio._idle
     count = [0]
     def idle(op):
@@ -127,7 +127,7 @@ def test_preflight_changes_inside_write_lock_refuse_selection(device, monkeypatc
 @pytest.mark.parametrize('field,value', [('uri', 'http://elsewhere.example/a'), ('source', 'STORED_MUSIC'),
                                          ('volume', 6), ('target', 7), ('group', True),
                                          ('state', 'PAUSED_PLAYBACK'), ('status', 'ERROR_OCCURRED')])
-def test_manual_changes_never_cause_restore_or_stale_stop(device, monkeypatch, field, value):
+def test_lost_ownership_or_manual_change_never_triggers_cleanup_restore_or_stale_stop(device, monkeypatch, field, value):
     def wait(op, delay):
         device[2][0] += delay
         device[0]('A')[field] = value
@@ -164,7 +164,7 @@ def test_two_different_speakers_are_independent(device, monkeypatch):
         assert [x[1] for x in device[1] if x[0] == name] == ['SetAVTransportURI', 'volume', 'Stop']
 
 
-def test_uncertain_set_uri_not_retried_or_stopped(device, monkeypatch):
+def test_failed_set_uri_may_have_reached_speaker_so_it_warns_and_is_not_retried(device, monkeypatch):
     original = radio._soap
     def soap(ip, action, timeout, **args):
         result = original(ip, action, timeout, **args)
@@ -388,3 +388,61 @@ def test_advertised_transport_actions_gate_selection(monkeypatch, missing):
     else:
         radio._capabilities({})
     assert calls == ['closed']
+
+
+def test_unrelated_metadata_timestamp_change_does_not_refuse_selection(device, monkeypatch):
+    original = radio.status._get_xml
+    reads = [0]
+    def get_xml(ip, path, root, **kw):
+        element = original(ip, path, root, **kw)
+        if path == 'now_playing':
+            reads[0] += 1
+            ET.SubElement(element, 'updatedOn').text = str(reads[0])
+        return element
+    monkeypatch.setattr(radio.status, '_get_xml', get_xml)
+    assert run()['state'] == 'completed'
+
+
+def test_transport_route_must_respond_before_any_write(device, monkeypatch):
+    def soap(ip, action, timeout, **args):
+        if action == 'GetTransportInfo':
+            raise radio.TestError('direct_transport_response_unavailable')
+        return ET.Element('response')
+    monkeypatch.setattr(radio, '_soap', soap)
+    outcome = run()
+    assert outcome['reason'] == 'direct_transport_response_unavailable'
+    assert outcome['physical_stop_may_be_needed'] is False
+    assert not device[1]
+
+
+def test_time_spent_qualifying_stream_counts_against_the_sixty_second_budget(device, monkeypatch):
+    def slow_resolve(_):
+        device[2][0] += 61
+        return URL
+    monkeypatch.setattr(radio_stream, 'resolve', slow_resolve)
+    assert run()['state'] == 'unknown'
+    assert not device[1]
+
+
+def test_missing_observation_reports_unavailable_and_sends_nothing(device, monkeypatch):
+    monkeypatch.setattr(radio.status, '_get_xml', lambda *a, **kw: None)
+    outcome = run()
+    assert outcome['reason'] == 'direct_observation_unavailable'
+    assert not device[1]
+
+
+def test_capability_read_does_not_follow_redirects(monkeypatch):
+    seen = {}
+    class Response:
+        status_code = 302
+        def close(self):
+            pass
+    def get(url, **kwargs):
+        seen.update(kwargs)
+        return Response()
+    monkeypatch.setattr(radio.command_session, 'get', get)
+    monkeypatch.setattr(radio, '_address', lambda op: '192.0.2.1')
+    monkeypatch.setattr(playback, '_budget', lambda *a: 2)
+    with pytest.raises(ValueError, match='HTTP request failed'):
+        radio._capabilities({})
+    assert seen['allow_redirects'] is False
