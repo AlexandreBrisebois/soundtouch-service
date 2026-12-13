@@ -202,11 +202,6 @@ def _log_with_fields(level: int, message: str, **fields: Any) -> None:
     logger.log(level, message, extra={"event_fields": fields})
 
 
-def _normalize_status(value: Any) -> str:
-    if isinstance(value, str) and value:
-        return value
-    return "OFFLINE"
-
 def get_default_config() -> SpeakerSchedules:
     return {
         "Target Speaker 1": [
