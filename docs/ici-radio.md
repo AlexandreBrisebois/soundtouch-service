@@ -28,7 +28,7 @@ FFmpeg per-allocation cap, and single codec threads. These are not a container-w
 CPU/RAM limit: set suitable Docker memory/CPU limits for the actual deployment and
 measure simultaneous playback there before relying on schedules.
 
-The Dockerfile pins Alpine 3.24's `ffmpeg=8.1.2-r0`; package updates require a
+The Dockerfile pins Alpine 3.24's `ffmpeg=8.1.4-r0`; package updates require a
 reviewed pin change. Alpine package metadata lists GPL-2.0-or-later AND
 LGPL-2.1-or-later. FFmpeg is a separate executable, not code linked into Wisp.
 Redistributors must preserve package notices and satisfy applicable corresponding
