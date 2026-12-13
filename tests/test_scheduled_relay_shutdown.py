@@ -21,7 +21,7 @@ def test_scheduled_relay_shutdown_verifies_standby(device, radio, monkeypatch):
     assert op['outcome']['reason'] == 'speaker_reported_standby'
 
 
-def test_scheduled_relay_replacement_before_power_prevents_toggle(device, radio, monkeypatch):
+def test_scheduled_relay_keeps_exact_lease_so_replacement_before_power_prevents_toggle(device, radio, monkeypatch):
     original = start()
     session = relay.for_device('A')
     op = scheduled_off(original)
@@ -321,3 +321,82 @@ def test_relay_recovery_tolerates_delayed_volume_convergence(device, radio, monk
     assert op['outcome']['state'] == 'playing'
     assert op['outcome']['recovery_state'] == 'recovered'
     assert reads['count'] >= 2
+
+
+def test_start_whose_lease_was_taken_over_never_selects_its_stream(device, radio, monkeypatch):
+    original = relay.prepare
+
+    def taken_over(*args):
+        session = original(*args)
+        relay.transfer(session, 'another-operation')
+        return session
+
+    monkeypatch.setattr(relay, 'prepare', taken_over)
+    op = start()
+    assert op['outcome']['reason'] == 'radio_session_no_longer_owned'
+    assert device[1] == []
+
+
+def test_new_lease_on_the_speaker_after_stop_prevents_power_toggle(device, radio, monkeypatch):
+    original = start()
+    session = relay.for_device('A')
+    op = scheduled_off(original)
+    original_soap = relay_playback.direct_radio._soap
+
+    def soap(ip, action, timeout, **kwargs):
+        result = original_soap(ip, action, timeout, **kwargs)
+        if action == 'Stop':
+            relay.close(session)
+            relay.prepare('A', 'A', 'newcomer', 'station', None, session['saved_url'],
+                          'http://192.0.2.10:9001')
+        return result
+
+    monkeypatch.setattr(relay_playback.direct_radio, '_soap', soap)
+    relay_playback.run_off(op, session, 0, power_off=True)
+    assert op['outcome']['reason'] == 'radio_session_no_longer_owned'
+    assert ('A', 'power') not in device[1]
+    assert relay.for_device('A')['owner'] == 'newcomer'
+
+
+def standby(ip, observed_at=100.0):
+    return {'device_id': ip, 'status': 'Standby', 'source_type': 'STANDBY', 'observed_at': observed_at}
+
+
+def test_standby_reported_on_a_later_read_after_power_completes_shutdown(device, radio, monkeypatch):
+    original = start()
+    session = relay.for_device('A')
+    op = scheduled_off(original)
+    reads = []
+
+    def now_playing(ip, **kwargs):
+        reads.append(ip)
+        return standby(ip) if len(reads) > 2 else {'device_id': ip, 'status': 'Unknown'}
+
+    monkeypatch.setattr(playback.control, 'power_action', lambda ip, **kw: True)
+    monkeypatch.setattr(playback.status, 'get_now_playing', now_playing)
+    relay_playback.run_off(op, session, 0, power_off=True)
+    assert op['outcome']['reason'] == 'speaker_reported_standby'
+    assert len(reads) == 3
+
+
+def test_standby_polling_after_power_never_waits_past_its_deadline(device, radio, monkeypatch):
+    original = start()
+    session = relay.for_device('A')
+    op = scheduled_off(original)
+    overshoot = []
+    wait = playback.wait
+
+    def now_playing(ip, **kwargs):
+        device[2][0] += 0.1
+        return {'device_id': ip, 'status': 'Unknown'}
+
+    def bounded_wait(operation, delay):
+        overshoot.append(delay - (operation['deadline'] - device[2][0]))
+        return wait(operation, delay)
+
+    monkeypatch.setattr(playback.control, 'power_action', lambda ip, **kw: True)
+    monkeypatch.setattr(playback.status, 'get_now_playing', now_playing)
+    monkeypatch.setattr(playback, 'wait', bounded_wait)
+    relay_playback.run_off(op, session, 0, power_off=True)
+    assert op['outcome']['reason'] == 'standby_not_verified'
+    assert overshoot and max(overshoot) <= 1e-9

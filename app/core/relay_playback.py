@@ -129,8 +129,6 @@ def run_on(op: playback.Operation, station_id: str, saved_url: str,
             physical_stop_may_be_needed=False,
         )
         base = radio_relay.base_url(favorites.radio_base())
-        # The normal automatic preflight already requires Standby. Repeat after
-        # upstream preparation, immediately before the source-changing command.
         if not force:
             _automatic_idle(op)
         initial = _preflight_state(op, require_idle=require_idle)
@@ -153,7 +151,6 @@ def run_on(op: playback.Operation, station_id: str, saved_url: str,
             return True
         direct_radio._write(op, select)
         after = _guard(op, session)
-        # No audio bytes have left Wisp, even if SetURI reset actual/target to 10.
         _volume(op, session, after['volume'], 0)
         op['expected_volume'] = 0
         while not session['connected'].is_set():
@@ -319,8 +316,6 @@ def run_off(op: playback.Operation, session: radio_relay.Session, fade_duration:
         if power_off:
             playback.update_outcome(op, shutdown_state='starting')
             became_standby = False
-            # Keep the exact relay lease until POWER is reserved. Only the
-            # identity-checked post-Stop tuple established above permits it.
             def power(ip: str) -> bool:
                 nonlocal became_standby
                 _post_stop_owner(op)
@@ -467,9 +462,6 @@ def run_recovery(op: playback.Operation, generation: str) -> None:
             grant['device_id'], address, grant['operation_id'], grant['station_id'],
             grant['schedule_name'], grant['saved_url'], radio_relay.base_url(favorites.radio_base()))
         current_grant()
-        # Recovery has a silent stalled source, so it can establish zero before
-        # URI selection. The firmware may reset volume during SetURI; that is
-        # checked and lowered again while the new relay remains gated.
         set_volume(grant['prior_url'], grant['target_volume'], 0)
 
         def select(_ip: str) -> bool:
