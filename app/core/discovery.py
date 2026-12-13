@@ -19,8 +19,6 @@ from app.core.constants import (
 
 logger = logging.getLogger(__name__)
 
-# Identity enrichment has a single wall-clock budget, not one timeout per speaker.
-# A process-wide limit also bounds outstanding requests after a timed-out scan.
 _IDENTITY_MAX_WORKERS = 8
 _IDENTITY_MAX_READS = 64
 _IDENTITY_LOOKUP_BUDGET_SECONDS = float(HTTP_GET_TIMEOUT_SECONDS)
@@ -44,7 +42,6 @@ class SoundTouchListener:
         if info is None:
             return []
         clean_name = name.removesuffix(_SERVICE_SUFFIX)
-        # SoundTouch HTTP control currently uses IPv4. Ignore IPv6-only services.
         return [
             {"name": clean_name, "ip": socket.inet_ntoa(address)}
             for address in info.addresses
@@ -75,7 +72,6 @@ def _read_device_id(ip: str) -> str:
     try:
         return status.get_device_id(ip) or ""
     except Exception as exc:
-        # One malformed/offline speaker must not discard all other discoveries.
         logger.warning("Unable to identify speaker at %s: %s", ip, exc)
         return ""
     finally:
@@ -98,8 +94,6 @@ def _with_device_ids(devices: list[dict[str, str]]) -> list[dict[str, str]]:
         for future in completed:
             identities[futures[future]] = future.result()
     finally:
-        # Do not wait once per queued/offline speaker. Unfinished results cannot
-        # mutate this scan's snapshot, and the global semaphore bounds live reads.
         executor.shutdown(wait=False, cancel_futures=True)
     return [
         {"name": device["name"], "ip": device["ip"],
@@ -149,7 +143,7 @@ def _configured_devices(ips: list[str]) -> list[dict[str, str]]:
         completed, _pending = wait(futures, timeout=_IDENTITY_LOOKUP_BUDGET_SECONDS)
         return [device for future in completed if (device := future.result()) is not None]
     finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+        executor.shutdown(wait=False)
 
 
 def _is_private_ipv4(ip: str) -> bool:
@@ -232,8 +226,6 @@ def discover_systems(timeout: float = DISCOVERY_SCAN_TIMEOUT_SECONDS) -> list[di
     Falls back to SSDP discovery when mDNS returns no speakers.
     """
     ips = configured_speaker_ips(os.getenv("WISP_SPEAKER_IPS", ""))
-    # Explicit addresses avoid Desktop's multicast boundary. Every refresh still
-    # reads /info and runs through the same ambiguity/identity registry below.
     if ips:
         return _configured_devices(ips)
     zeroconf = Zeroconf()
@@ -255,10 +247,7 @@ if __name__ == "__main__":
     for d in devices:
         logger.info("Found '%s' at %s", d['name'], d['ip'])
 
-# ---------------------------------------------------------------------------
-# Device IP Cache
-# ---------------------------------------------------------------------------
-_device_cache: dict[str, str] = {}  # Unique name → IP, for legacy callers.
+_device_cache: dict[str, str] = {}
 _cached_devices: list[dict[str, str]] = []
 _devices_by_name: dict[str, dict[str, str]] = {}
 _devices_by_id: dict[str, dict[str, str]] = {}
@@ -291,11 +280,8 @@ def refresh_cache() -> None:
     try:
         with _cache_lock:
             if generation != _cache_generation:
-                # Concurrent misses share the completed scan, rather than each
-                # queuing another full network scan for the same snapshot.
                 return
         devices = discover_systems(timeout=DISCOVERY_REFRESH_TIMEOUT_SECONDS)
-        # Repeated mDNS announcements of one endpoint do not make it ambiguous.
         records = {
             (d["name"], d["ip"], d.get("device_id") or ""): {
                 "name": d["name"], "ip": d["ip"], "device_id": d.get("device_id") or ""
@@ -309,8 +295,6 @@ def refresh_cache() -> None:
             if device["device_id"]:
                 by_id.setdefault(device["device_id"], []).append(device)
         ambiguous_names = {name for name, entries in by_name.items() if len(entries) != 1}
-        # Multiple names for the same ID/IP are harmless aliases during rename.
-        # The same ID at multiple IPs is not safe to choose between automatically.
         ambiguous_ids = {
             device_id for device_id, entries in by_id.items()
             if len({entry["ip"] for entry in entries}) != 1

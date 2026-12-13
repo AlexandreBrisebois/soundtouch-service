@@ -12,7 +12,7 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "app" / "templates" / "index.ht
 NODE = shutil.which("node")
 
 
-def run_ui_checks(checks, *, include_modules=False):
+def run_ui_checks(checks, *, include_modules=False, include_theme=True):
     assert NODE, 'Node is required to run the UI tests'
     source = re.findall(r"<script>(.*?)</script>", TEMPLATE.read_text(), re.S)[-1]
     harness = r"""
@@ -42,12 +42,18 @@ function element(id) {
   }
   return elements.get(id);
 }
+const themeButtons = ['light', 'dark'].map(choice => {
+  const button = element('theme-' + choice);
+  button.dataset.themeChoice = choice;
+  return button;
+});
 const context = vm.createContext({
   assert, element, timers, console, AbortController,
   document: {
     readyState: 'loading', getElementById: element,
     createElement: tag => element(tag + '-' + elements.size),
-    querySelectorAll: () => [], addEventListener: () => {},
+    querySelectorAll: selector => (selector === '.theme-btn[data-theme-choice]' ? themeButtons : []),
+    addEventListener: () => {},
   },
   window: {addEventListener: () => {}}, navigator: {},
   setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, {fn, delay}); return id; },
@@ -55,7 +61,10 @@ const context = vm.createContext({
   fetch: async () => { throw new Error('Unexpected network access'); },
 });
 """
+    theme = (TEMPLATE.parents[1] / 'static' / 'theme.js').read_text()
     script = harness
+    if include_theme:
+        script += f"\nvm.runInContext({json.dumps(theme)}, context);\n"
     if include_modules:
         ids = re.findall(r'id="([^"]+)"', TEMPLATE.read_text())
         script += f"\nconst templateIds = new Set({json.dumps(ids)});\n"
@@ -467,7 +476,6 @@ def test_dark_mode_tokens_and_theme_preference_persistence():
     assert 'data-theme-choice="dark"' in html
     assert 'aria-label="Light mode"' in html
     assert 'aria-label="Dark mode"' in html
-    assert "localStorage.getItem('wisp-theme')" in html
     run_ui_checks(r"""
       const store = {};
       const attrs = {};
@@ -797,3 +805,16 @@ def test_detail_quick_radio_stations_render_and_play():
       assert.match(element('toast').textContent, /Starting Star 92\.9 on MB/);
       assert.equal(btn.disabled, false);
     """)
+
+
+def test_the_page_binds_and_marks_the_theme_buttons():
+    run_ui_checks(r"""
+      assert.equal(typeof element('theme-dark').listeners.click, 'function');
+      assert.equal(element('theme-light')['aria-pressed'], 'true');
+      assert.equal(element('theme-dark')['aria-pressed'], 'false');
+    """)
+
+
+def test_the_app_still_starts_when_the_theme_file_does_not_load():
+    run_ui_checks("assert.equal(typeof escapeHtml, 'function'); assert.ok(element('theme-light'));",
+                  include_theme=False)

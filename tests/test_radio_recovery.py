@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from app.core import direct_radio, favorites, playback, radio_relay as relay
+from app.core import direct_radio, favorites, playback, radio_relay as relay, relay_playback
 from app.scheduler import jobs
 from tests.test_direct_radio import SAVED
 from tests.test_direct_radio import device as device  # noqa: F401
@@ -397,3 +397,48 @@ def test_recovery_failure_on_a_does_not_change_live_b(device, radio, monkeypatch
     assert relay.for_device('B') is b_session
     assert device[0]('B') == b_before
 
+
+
+def test_revoked_grant_stops_recovery_before_any_further_speaker_write(device, radio, monkeypatch):
+    op, _, _ = disconnect_playing(device, radio, monkeypatch)
+    generation = op['recovery']['generation']
+    original = relay.prepare
+
+    def revoke_while_preparing(*args):
+        session = original(*args)
+        playback.end_recovery(op, generation, 'revoked')
+        return session
+
+    monkeypatch.setattr(relay, 'prepare', revoke_while_preparing)
+    before = list(device[1])
+    relay_playback.run_recovery(op, generation)
+    assert device[1] == before
+    assert playback.last('A')['reason'] == 'revoked'
+    assert relay.for_device('A') is None
+
+
+@pytest.mark.parametrize('first_readback,recovery_state', [
+    ((5, 5), 'recovered'),
+    ((5, 3), 'failed'),
+])
+def test_recovery_tolerates_an_unapplied_volume_but_not_an_unrelated_target(
+        device, radio, monkeypatch, first_readback, recovery_state):
+    op, _, _ = disconnect_playing(device, radio, monkeypatch)
+    original = relay_playback.control.set_volume
+    lagging = []
+
+    def set_volume(ip, value, **kwargs):
+        if lagging:
+            return original(ip, value, **kwargs)
+        lagging.append(value)
+        device[0](ip).update(volume=first_readback[0], target=first_readback[1])
+        return True
+
+    def settle(delay):
+        device[2][0] += delay
+        device[0]('A').update(volume=lagging[0], target=lagging[0])
+
+    monkeypatch.setattr(relay_playback.control, 'set_volume', set_volume)
+    monkeypatch.setattr(op['changed'], 'wait', settle)
+    relay_playback.run_recovery(op, op['recovery']['generation'])
+    assert playback.last('A')['recovery_state'] == recovery_state

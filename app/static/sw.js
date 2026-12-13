@@ -2,7 +2,8 @@ const CACHE_NAME = 'soundtouch-v1';
 const ASSETS = [
   '/',
   '/app-static/manifest.json',
-  '/app-static/icon.png'
+  '/app-static/icon.png',
+  '/app-static/theme.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -14,7 +15,6 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Simple network-first strategy for the app shell
   event.respondWith(
     fetch(event.request).catch(() => {
       return caches.match(event.request);

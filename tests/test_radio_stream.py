@@ -197,3 +197,36 @@ def test_short_reads_accumulate_a_frame_without_exceeding_sample(network):
     network[1].append(reply)
     assert stream.resolve(SAVED)
     assert sizes == [512, 511, 510]
+
+
+def test_socket_timeout_never_exceeds_the_remaining_budget(monkeypatch):
+    monkeypatch.setattr(stream.time, 'monotonic', lambda: 100)
+    assert stream._Connection('93.184.216.34', deadline=101).timeout == 1
+    assert stream._Connection('93.184.216.34', deadline=130).timeout == 2
+
+
+def test_minimal_three_byte_mp3_frame_is_enough(network):
+    network[1].append(network[2](data=b'\xff\xfb\x92'))
+    assert stream.resolve(SAVED)
+
+
+def test_frame_without_an_mpeg_layer_is_refused(network):
+    network[1].append(network[2](data=b'\xff\xf9\x92'))
+    with pytest.raises(stream.StreamError, match='validation failed'):
+        stream.resolve(SAVED)
+
+
+def test_sampling_stops_once_the_deadline_passes(network, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(stream.time, 'monotonic', lambda: now[0])
+    reply = network[2]()
+    reads = []
+    def read(size):
+        reads.append(size)
+        now[0] += 20
+        return b'x'
+    reply.read1 = read
+    network[1].append(reply)
+    with pytest.raises(stream.StreamError):
+        stream.resolve(SAVED)
+    assert len(reads) == 1

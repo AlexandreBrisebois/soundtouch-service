@@ -79,7 +79,6 @@ def prepare_state(root: Path) -> Path:
             json.dump(content, stream, indent=2)
     source_favorites = Path(os.getenv('FAVORITES_FILE', str(source.with_name('favorites.json'))))
     if not favorites.exists() and source_favorites.is_file():
-        # Validate before copying. Atomic favorites replacement requires a directory mount.
         json.loads(source_favorites.read_text())
         with favorites.open('xb') as stream:
             stream.write(source_favorites.read_bytes())
@@ -89,7 +88,6 @@ def prepare_state(root: Path) -> Path:
 def owned_container(root: Path, name: str) -> dict | None:
     result = docker('container', 'inspect', name, capture=True, check=False)
     if result.returncode:
-        # Daemon health was checked first; do not treat other inspection errors as absence.
         if 'No such container' in result.stderr or 'No such object' in result.stderr:
             return None
         raise ValueError('Docker could not inspect the test container. No changes made.')
@@ -113,7 +111,6 @@ def up(root: Path, name: str) -> None:
     base, ips, zone = settings()
     if owned_container(root, name) is not None:
         raise ValueError('Test container already exists. Run task container:down before rebuilding.')
-    # Do not stop an unrelated process or silently compete with task up.
     with socket.socket() as probe:
         try:
             probe.bind(('0.0.0.0', 9001))

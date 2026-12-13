@@ -1,4 +1,5 @@
 """Capability-gated ICI packed-AAC adapter; no general HLS or FFmpeg network access."""
+import contextlib
 import http.client
 import os
 import re
@@ -321,7 +322,7 @@ class ICIStream:
                 self.fetcher.close()
             except Exception:
                 pass
-            try:
+            with contextlib.suppress(Exception):
                 if self.process.poll() is None:
                     try:
                         os.killpg(self.process.pid, signal.SIGTERM)
@@ -336,9 +337,6 @@ class ICIStream:
                         pass
                     self.process.wait(timeout=1)
                 self.process_reaped = True
-            except Exception:
-                # Retain capacity until a later close confirms process death.
-                pass
             self.worker.join(timeout=2)
             for pipe in (self.process.stdin, self.process.stdout):
                 if pipe is not None:

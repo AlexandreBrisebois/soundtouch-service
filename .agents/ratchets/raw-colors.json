@@ -2,7 +2,7 @@
   "baseline": {
     "app/static/presets.css": 2,
     "app/static/styles.css": 74,
-    "app/templates/index.html": 5
+    "app/templates/index.html": 1
   },
   "description": "Use semantic color tokens from docs/design/tokens.json, not raw hex values, so every agent's UI stays consistent and contrast stays measured.",
   "exclude": [

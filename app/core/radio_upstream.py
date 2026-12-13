@@ -62,8 +62,6 @@ class _Connection(http.client.HTTPConnection):
         self.timer.daemon = True
         self.timer.start()
         if self.secure:
-            # Default context verifies CA chain and hostname; connect target is pinned,
-            # while server_hostname remains the original host (not its numeric IP).
             self.sock = ssl.create_default_context().wrap_socket(
                 self.sock, server_hostname=self.hostname, do_handshake_on_connect=False)
             self.transport = self.sock
@@ -146,7 +144,6 @@ class RadioUpstream:
             if self._closed:
                 return
             self._closed = True
-            # Shutdown first: response.close alone can wait for a blocked reader.
             try:
                 _dispose(self._connection, self._response)
             finally:
@@ -219,9 +216,9 @@ def open_station_stream(stream_url: str, *, startup_timeout: float = 15,
                     break
                 prefix.extend(chunk)
                 if any(prefix[i] == 255 and prefix[i + 1] & 0xE0 == 0xE0
-                       and prefix[i + 1] & 6 == 2  # MPEG Layer III only
-                       and prefix[i + 1] & 0x18 != 0x08  # no reserved MPEG version
-                       and prefix[i + 2] & 0x0C != 0x0C  # no reserved sample rate
+                       and prefix[i + 1] & 6 == 2
+                       and prefix[i + 1] & 0x18 != 0x08
+                       and prefix[i + 2] & 0x0C != 0x0C
                        and prefix[i + 2] & 0xF0 not in (0, 0xF0)
                        for i in range(len(prefix) - 2)):
                     connection.streaming(idle_timeout)

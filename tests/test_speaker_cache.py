@@ -83,7 +83,7 @@ def test_playback_cache_expires_at_bounded_age(clock):
     assert speaker_cache.get_speaker_state("Office", max_age=float("nan")) is None
 
 
-def test_volume_updates_do_not_freshen_playback(clock):
+def test_updated_at_stays_for_api_clients_but_volume_updates_do_not_freshen_playback(clock):
     speaker_cache.update_cache("Office", {"status": "Playing", "volume": 20})
     clock[0] = 10.0
     speaker_cache.update_cache("Office", {"volume": 30})
@@ -107,7 +107,7 @@ def test_cache_copies_input_and_returned_nested_content(clock):
     assert speaker_cache.get_speaker_state("Office")["status"] == "Playing"
 
 
-def test_playback_snapshot_replaces_old_track_identity_and_error(clock):
+def test_playback_snapshot_drops_old_track_identity_and_error_message_on_standby(clock):
     speaker_cache.update_cache("Office", {
         "status": "Playing", "track": "old", "content_item": {"location": "old"},
         "error": "old", "volume": 20,
@@ -164,7 +164,7 @@ def test_volume_notification_does_not_refresh_playback(clock, monkeypatch):
 
 
 @pytest.mark.parametrize("callback", ["close", "error"])
-def test_disconnect_immediately_invalidates_and_rejects_late_notifications(clock, callback):
+def test_disconnect_or_error_without_loop_exit_closes_and_rejects_late_notifications(clock, callback):
     event, socket = register_listener()
     speaker_cache.update_cache("Office", {"status": "Playing", "volume": 20})
     if callback == "close":
@@ -214,7 +214,7 @@ def test_removed_speaker_stops_and_invalidates(clock):
     assert speaker_cache._listener_sockets == {}
 
 
-def test_in_flight_volume_from_old_address_cannot_overwrite_new_state(clock, monkeypatch):
+def test_slow_http_read_for_empty_volume_updated_cannot_overwrite_replacement_state(clock, monkeypatch):
     event, socket = register_listener()
 
     def finish_after_replacement(ip):
@@ -366,3 +366,22 @@ def test_websocket_error_and_close_reason_are_redacted(caplog):
     speaker_cache._on_error(socket, RuntimeError(secret), 'Office', event)
     speaker_cache._on_close(socket, 1006, secret, 'Office', event)
     assert 'private-source-token' not in caplog.text
+
+
+def test_volume_stays_visible_while_young_on_a_long_running_clock(clock):
+    clock[0] = 500.0
+    speaker_cache.update_cache("Office", {"status": "Playing", "volume": 7})
+    clock[0] = 505.0
+    assert speaker_cache.get_speaker_state("Office")["volume"] == 7
+
+
+@pytest.mark.parametrize("declaration", ["<!DOCTYPE updates>", "<!-- <!ENTITY -->"])
+def test_notification_with_either_xml_declaration_is_ignored(clock, declaration):
+    event, socket = register_listener()
+    speaker_cache._on_message(
+        socket,
+        declaration + '<updates><nowPlayingUpdated><nowPlaying source="AUX">'
+        '<playStatus>PLAY_STATE</playStatus></nowPlaying></nowPlayingUpdated></updates>',
+        "Office", "192.0.2.10", event,
+    )
+    assert speaker_cache.get_speaker_state("Office") is None

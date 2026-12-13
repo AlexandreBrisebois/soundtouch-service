@@ -125,7 +125,6 @@ def _response(found: dict[str, str], endpoint: str, data: bytes | None = None) -
         try:
             parsed = parse_speaker_xml(body, expected)
         except (ValueError, ET.ParseError):
-            # Preserve a bounded device error code/name, never unvalidated XML or account text.
             code = re.search(rb'(?:code|name)=["\x27]([A-Z0-9_ -]{1,64})["\x27]', body)
             suffix = ': ' + code[1].decode('ascii') if code else ''
             raise LibraryError('Speaker reported a native library error' + suffix + '.') from None
@@ -158,7 +157,6 @@ def discover() -> dict[str, Any]:
         _candidates.clear()
         _candidates.update(discovered)
         result = listing()
-        # Stored libraries remain, with this discovery's visibility shown when observed.
         for item in result['libraries']:
             item['visible_to'] = discovered.get(item['id'], {}).get('visible_to', [])
         return {**result, 'discovered': list(discovered), 'errors': errors, 'guidance': GUIDANCE,
@@ -208,7 +206,6 @@ def _reconcile(record: dict[str, Any], extra: dict[str, str] | None = None) -> d
         pending['state'] = ('matched' if wanted else 'unknown' if target.get('state') == 'unknown'
                             else 'checking' if pending.get('acknowledged') else 'not_applied')
         if pending['action'] == 'add' and wanted:
-            record['added'] = True
             if 'registration_epoch' not in pending:
                 epochs = record.setdefault('registration_epochs', {})
                 epochs[pending['speaker_id']] = epochs.get(pending['speaker_id'], 0) + 1
@@ -233,9 +230,6 @@ def _reconcile(record: dict[str, Any], extra: dict[str, str] | None = None) -> d
                     jobs.pause_source_schedules(device_id, slot=slot, reason='library_removed')
                 removal.setdefault('paused_speakers', []).append(device_id)
                 removal['reconciled_speakers'].append(device_id)
-            # A still-present registration does not settle possible delayed firmware
-            # propagation. Retain it until observed absent or explicit Add starts a
-            # newer registration epoch; no unproven propagation timeout is assumed.
     record['removal_reconciliations'] = [r for r in removal_records if r is not pending
         and set(r.get('previous_accounts', {})) - set(r.get('reconciled_speakers', []))]
     record['reconciliation_pending'] = sorted({device_id for r in removal_records
@@ -268,7 +262,6 @@ def check(key: str) -> dict[str, Any]:
 def check_all() -> dict[str, Any]:
     """Startup/source refresh hook. Only observes; never registers or plays."""
     with _operations:
-        # Import pre-existing native registrations, preserving current working NAS sources.
         for speaker in _known_speakers()[:_MAX_SPEAKERS]:
             try:
                 found = favorites.device(speaker['name'], speaker['device_id'])
@@ -341,13 +334,13 @@ def add(key: str, speaker: str, speaker_id: str, *, confirmed: bool, retry: bool
             raise LibraryError('The speaker does not support native library registration. Selection was retained.')
         _archive_removal(record)
         record['pending'] = {'action': 'add', 'speaker_id': speaker_id, 'state': 'unknown', 'created_at': time.time()}
-        _save_record(record)  # Before any native write; an unwritable store prevents mutation.
+        _save_record(record)
         credentials = ET.Element('credentials', source='STORED_MUSIC', displayName=record['name'])
         ET.SubElement(credentials, 'user').text = record['server_id'] + '/0'
         ET.SubElement(credentials, 'pass').text = ''
         error = ''
         try:
-            found = _target(speaker, speaker_id)  # Reverify identity immediately before the write.
+            found = _target(speaker, speaker_id)
             _response(found, '/setMusicServiceAccount', ET.tostring(credentials, encoding='utf-8'))
             record['pending']['acknowledged'] = True
         except (ValueError, RequestException) as exc:
@@ -402,7 +395,6 @@ def remove(key: str, plan_id: str, *, confirmed: bool, retry: bool = False) -> d
     if confirmed is not True:
         raise LibraryError('Confirm the displayed library removal and schedule impacts first.')
     with _operations:
-        # Plan lookup is bound to its own hardware identity, then live identity is reverified.
         with favorites._lock:
             token = favorites._tokens.get(plan_id)
             device_id = token.get('device_id', '') if token else ''

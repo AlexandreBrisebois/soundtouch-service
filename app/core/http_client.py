@@ -14,9 +14,6 @@ MAX_XML_RESPONSE_BYTES = 64 * 1024
 
 def _build_session() -> requests.Session:
     session = requests.Session()
-    # allowed_methods does not prevent urllib3 from retrying connect failures for
-    # POST. Disable every retry category: a timeout never proves a command was not
-    # delivered. Fresh observations are retried only by the bounded operation loop.
     retry = Retry(total=0, connect=0, read=0, redirect=0, status=0, other=0)
     adapter = HTTPAdapter(max_retries=retry, pool_connections=20, pool_maxsize=20)
     session.mount("http://", adapter)
@@ -37,8 +34,6 @@ def read_response_body(response: requests.Response, *, deadline: float | None = 
     body = bytearray()
     if deadline is not None and time.monotonic() >= deadline:
         raise Timeout("Speaker response deadline exceeded")
-    # One-byte chunks ensure a slow trickle cannot defer the deadline check
-    # until an entire block fills. Responses are small and capped at 64 KiB.
     for chunk in response.iter_content(chunk_size=1):
         if deadline is not None and time.monotonic() >= deadline:
             raise Timeout("Speaker response deadline exceeded")
@@ -55,8 +50,6 @@ def parse_speaker_xml(body: str | bytes, expected_root: str) -> ET.Element:
     encoded = body.encode("utf-8") if isinstance(body, str) else body
     if len(encoded) > MAX_XML_RESPONSE_BYTES:
         raise ValueError("Speaker response too large")
-    # SoundTouch responses do not need DTDs/entities. Reject them rather than
-    # expanding device-supplied content or accidentally exposing it in an error.
     upper = encoded.replace(b"\x00", b"").upper()
     if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
         raise ValueError("Unexpected XML declaration")

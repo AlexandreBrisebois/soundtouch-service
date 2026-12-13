@@ -93,8 +93,6 @@ def _check_unknown_stop(value: dict[str, Any], operation: dict[str, Any] | None)
         observed = speaker_status.get_now_playing(found['ip'], timeout=3)
     except ValueError:
         return
-    # Standby is independently conclusive even if the old source disappeared.
-    # STOPPED on a different/unknown source is not evidence about this test.
     if (observed.get('device_id') != value['speaker_id']
             or observed.get('source_type') != 'STANDBY'
             or observed.get('status', '').upper() != 'STANDBY'
@@ -171,8 +169,6 @@ def test(draft_id: str, data: dict[str, Any]) -> dict[str, Any]:
         ready = radio_relay.readiness(value['url'], found['ip'])
         if not ready['available']:
             raise favorites.FavoriteError(ready['reason'])
-        # Quiet volume is explicit here; listening=True reuses exact-session STOP
-        # rather than introducing a second transport or generic power toggle.
         operation = jobs.queue_station(speaker, speaker_id, draft_id, 5, listening=True)
         if operation is None:
             raise jobs.StationWorkerUnavailable('Playback worker unavailable. No test was started.')
@@ -200,7 +196,6 @@ def stop(draft_id: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def save(draft_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    # Audible sound remains an explicit human observation, never inferred.
     if data.get('audible_confirmed') is not True:
         raise favorites.FavoriteError('Confirm you heard the intended station, then Stop before Save.')
     name, url = favorites._name(data.get('name')), favorites._safe_url(data.get('url'))

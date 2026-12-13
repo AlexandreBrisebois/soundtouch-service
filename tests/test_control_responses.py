@@ -3,6 +3,7 @@
 import pytest
 from requests import Response
 from requests.exceptions import ConnectionError, Timeout
+import xml.etree.ElementTree as ET
 
 from app.core import control, http_client
 
@@ -35,7 +36,7 @@ def install_transport(monkeypatch, *results):
 
 
 @pytest.mark.parametrize("code", [200, 201, 202, 204])
-def test_empty_success_is_transport_ack_only(monkeypatch, code):
+def test_bare_empty_2xx_from_older_firmware_is_transport_ack_only(monkeypatch, code):
     fake = install_transport(monkeypatch, response("", code))
     assert control.set_volume("192.0.2.1", 12) is True
     assert len(fake.calls) == 1
@@ -106,7 +107,7 @@ def test_invalid_volume_never_sends(monkeypatch, volume):
     assert fake.calls == []
 
 
-def test_command_session_has_no_hidden_connect_or_status_retries():
+def test_command_session_never_retries_a_post_that_may_have_been_delivered():
     for scheme in ("http://", "https://"):
         retries = http_client.command_session.get_adapter(scheme).max_retries
         assert retries.total == 0
@@ -189,3 +190,40 @@ def test_exhausted_or_invalid_command_budget_never_sends(monkeypatch, timeout):
     assert control.set_volume("192.0.2.1", 12, timeout=timeout) is False
     assert control.send_key("192.0.2.1", "PLAY", timeout=timeout) is False
     assert fake.calls == []
+
+
+@pytest.mark.parametrize("action,key", [
+    (control.power_action, "POWER"), (control.stop_action, "STOP"),
+    (control.play_pause_action, "PLAY_PAUSE"), (control.next_track_action, "NEXT_TRACK"),
+    (control.prev_track_action, "PREV_TRACK"), (control.mute_action, "MUTE"),
+    (control.shuffle_action, "SHUFFLE_ON"),
+])
+def test_transport_action_presses_and_releases_its_own_key(monkeypatch, action, key):
+    fake = install_transport(
+        monkeypatch, response("<status>/key</status>"), response("<status>/key</status>")
+    )
+    assert action("192.0.2.1") is True
+    sent = [ET.fromstring(call[1]["data"]) for call in fake.calls]
+    assert [(e.text, e.get("state")) for e in sent] == [(key, "press"), (key, "release")]
+
+
+def test_acknowledgment_parsed_after_the_deadline_is_not_accepted(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(control.time, "monotonic", lambda: now[0])
+    original = control.parse_speaker_xml
+
+    def slow_parse(body, root):
+        now[0] += 10
+        return original(body, root)
+
+    monkeypatch.setattr(control, "parse_speaker_xml", slow_parse)
+    install_transport(monkeypatch, response())
+    assert control.set_volume("192.0.2.1", 12, timeout=1) is False
+
+
+def test_audio_mode_reported_by_the_speaker_is_returned(monkeypatch):
+    from app.core import status
+    monkeypatch.setattr(status, "_get_xml", lambda *a, **k: ET.fromstring(
+        '<audiodspcontrols audiomode="AUDIO_MODE_NIGHT" supportedaudiomodes="AUDIO_MODE_NIGHT"/>'))
+    assert control.get_audio_dsp("192.0.2.1") == {
+        "audiomode": "AUDIO_MODE_NIGHT", "supported_modes": ["AUDIO_MODE_NIGHT"]}

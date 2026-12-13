@@ -219,7 +219,7 @@ def test_api_rejects_cross_site_draft_writes(rig):
     assert station_drafts._drafts == {}
 
 
-def test_unknown_stop_check_can_confirm_standby_without_new_write(rig, monkeypatch):
+def test_standby_alone_confirms_unknown_stop_even_after_old_source_disappears(rig, monkeypatch):
     current, calls = rig
     draft_id, operation_id = completed(rig)
     current['Bedroom'].update(state='unknown', reason='command_not_confirmed')
@@ -356,3 +356,37 @@ def test_saved_quiet_test_keeps_diagnostic_volume_and_supports_exact_stop(monkey
                                                      'operation_id': original['operation_id']}).status_code == 409
     finally:
         playback.reset()
+
+
+def test_new_draft_carries_no_playback_evidence(rig):
+    draft = station_drafts.create('Draft', URL)
+    assert draft['observed_playing'] is False and draft['stopped_verified'] is False
+
+
+def test_accepted_test_starts_from_clean_evidence(rig):
+    draft = station_drafts.create('Draft', URL)
+    result = station_drafts.test(draft['id'], {'speaker': 'Bedroom', 'speaker_id': 'ABC', 'confirmed': True})
+    evidence = {key: result['draft'][key] for key in ('observed_playing', 'stopped_verified', 'retry_ready')}
+    assert evidence == {'observed_playing': False, 'stopped_verified': False, 'retry_ready': False}
+
+
+@pytest.mark.parametrize('change', [{'station_id': 'other'}, {'speaker_id': 'OTHER'}])
+def test_operation_for_another_station_or_speaker_is_not_reported(rig, change):
+    current, _ = rig
+    draft_id, _ = started()
+    current['Bedroom'].update(state='playing', **change)
+    result = station_drafts.status(draft_id)
+    assert result['operation'] is None
+    assert result['draft']['observed_playing'] is False
+
+
+@pytest.mark.parametrize('target', [
+    {'speaker': None, 'speaker_id': 'ABC'}, {'speaker': '  ', 'speaker_id': 'ABC'},
+    {'speaker': 'Bedroom', 'speaker_id': 5}, {'speaker': 'Bedroom', 'speaker_id': ''}])
+def test_incomplete_target_is_refused_before_any_speaker_lookup(rig, monkeypatch, target):
+    _, calls = rig
+    draft = station_drafts.create('Draft', URL)
+    monkeypatch.setattr(favorites, 'device', lambda *a: dict(DEVICE, device_id=target['speaker_id']))
+    with pytest.raises(ValueError, match='Choose and refresh the speaker'):
+        station_drafts.test(draft['id'], {**target, 'confirmed': True})
+    assert not calls

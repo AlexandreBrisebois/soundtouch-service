@@ -61,7 +61,6 @@ def read_presets(ip: str) -> dict[int, dict[str, Any] | None]:
         content = parse_content(element)
         if element is not None and element.get('source') not in (None, '', 'INVALID_SOURCE') and content is None:
             raise ValueError('Speaker returned an incomplete preset identity.')
-        # Known empty firmware placeholders use id=0.
         if slot == 0 and content is None:
             continue
         if slot not in result or slot in seen:
@@ -136,7 +135,6 @@ def navigate(ip: str, source: dict[str, Any], container: dict[str, Any] | None,
         if len(entries) > PAGE_SIZE:
             raise ValueError('Browse page exceeded requested size')
         for entry in entries:
-            # Deliberately not .//ContentItem: mediaItemContainer is the parent.
             content = parse_content(entry.find('ContentItem'))
             if not content or content.get('source') != 'STORED_MUSIC':
                 continue
@@ -173,7 +171,6 @@ def store_preset(ip: str, slot: int, item: dict[str, Any]) -> bool:
             response.close()
         if not body.strip():
             return time.monotonic() < deadline
-        # Firmware may return the updated preset map instead of /storePreset status.
         try:
             parsed = parse_speaker_xml(body, 'presets')
         except ValueError:

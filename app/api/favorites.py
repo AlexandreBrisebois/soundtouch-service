@@ -10,7 +10,6 @@ favorites_bp = Blueprint('favorites', __name__)
 
 @favorites_bp.errorhandler(ValueError)
 def invalid_request(error: ValueError) -> tuple[Any, int]:
-    # Only our deliberately public validation errors reach this handler.
     return jsonify({'error': str(error)}), 400
 
 
@@ -67,7 +66,6 @@ def test(speaker_name: str, favorite_id: str) -> Any:
 
 @favorites_bp.get('/api/radio/<favorite_id>')
 def radio(favorite_id: str) -> Any:
-    # No network fetch/redirect, no arbitrary URL parameter, no credential support.
     response = jsonify(favorites.descriptor(favorite_id))
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -207,7 +205,7 @@ def direct_test(speaker_name: str, station_id: str) -> Any:
     item = favorites.station(station_id)
     if item.get('draft'):
         raise favorites.FavoriteError('Complete the station draft Test and Stop before using Radio actions.')
-    radio_stream.candidate(item['url'])  # Validate before creating/canceling any operation.
+    radio_stream.candidate(item['url'])
     found = favorites.device(speaker_name)
     try:
         operation = jobs.queue_direct_radio_test(
@@ -224,8 +222,6 @@ def radio_session_stream(token: str) -> Any:
     from app.core import radio_relay
     if request.method != 'GET':
         return jsonify(error='Only GET is supported.'), 405
-    # Current container uses Werkzeug's threaded server. Refuse servers where
-    # lifecycle cancellation cannot interrupt a blocked downstream socket.
     try:
         chunks, cleanup = radio_relay.consumer(token, request.remote_addr,
                                                request.environ.get('werkzeug.socket'))
