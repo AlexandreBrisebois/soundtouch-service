@@ -58,7 +58,6 @@ def _content_identity(element: ET.Element | None) -> ContentIdentity | None:
     if element is None:
         return None
     identity: ContentIdentity = {}
-    # Explicit keys keep this a typed identity, not a copy of arbitrary XML data.
     if value := element.get("source"):
         identity["source"] = value
     if value := element.get("sourceAccount"):
@@ -168,7 +167,6 @@ def get_preset_identity(
     if root is None:
         return None
     matches = [preset for preset in root.findall("preset") if preset.get("id") == str(preset_num)]
-    # Duplicate slot IDs are ambiguous and cannot identify the intended content.
     if len(matches) != 1:
         return None
     return _content_identity(matches[0].find("ContentItem"))

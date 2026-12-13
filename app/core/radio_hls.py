@@ -95,7 +95,6 @@ def parse_playlist(data: bytes) -> Playlist:
                     raise ValueError
                 pending = True
             elif line.startswith('#'):
-                # Keys/maps/discontinuity/byterange/endlist etc. need another adapter.
                 raise ValueError
             else:
                 if not pending or len(urls) >= 2048:
@@ -262,13 +261,11 @@ class ICIStream:
                     self._write(segment)
                     next_sequence = seq + 1
                 previous = playlist
-                # No retry after errors; only poll a successful advancing playlist.
                 if self.closed.wait(playlist.duration / 2):
                     return
         except Exception:
             if not self.closed.is_set():
                 self.error = UpstreamError('hls_stream_failed')
-            # Reader will see EOF/error. It owns close/reap and slot release.
             if self.process.stdin is not None:
                 try:
                     self.process.stdin.close()
@@ -319,7 +316,6 @@ class ICIStream:
 
     def close(self):
         self.closed.set()
-        # Repeated calls may retry an unconfirmed reap; closed never means reaped.
         with self.cleanup_lock:
             try:
                 self.fetcher.close()
@@ -341,7 +337,6 @@ class ICIStream:
                     self.process.wait(timeout=1)
                 self.process_reaped = True
             except Exception:
-                # Retain capacity until a later close confirms process death.
                 pass
             self.worker.join(timeout=2)
             for pipe in (self.process.stdin, self.process.stdout):
