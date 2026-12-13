@@ -22,8 +22,9 @@ from app.core.constants import (
     DEFAULT_VOLUME,
     SCHEDULER_LOOP_INTERVAL_SECONDS,
 )
-from app.core import playback
+from app.core import playback, quarantine, routine_off
 from app.core.models import ConfigDocument, ConfigMutation, Schedule
+from app.scheduler import scheduled_off
 
 CONFIG_FILE_PATH = Path(os.getenv("CONFIG_FILE", "config.json"))
 CONFIG_SCHEMA_VERSION = 1
@@ -52,38 +53,6 @@ _sleep_lock = threading.Lock()
 _startup_ownership_lost = False
 
 
-def _local_instants(day: datetime, value: str) -> list[float]:
-    """Resolve a wall minute to distinct real instants, including DST folds."""
-    hour, minute = map(int, value.split(':'))
-    result = set()
-    for is_dst in (0, 1):
-        stamp = time.mktime((day.year, day.month, day.day, hour, minute, 0, 0, 0, is_dst))
-        observed = time.localtime(stamp)
-        if (observed.tm_year, observed.tm_mon, observed.tm_mday, observed.tm_hour, observed.tm_min) == (
-                day.year, day.month, day.day, hour, minute):
-            result.add(stamp)
-    return sorted(result)
-
-
-def _occurrence_end(start: float, schedule: Schedule) -> float | None:
-    """Return the captured end, resolving a spring gap forward to a valid minute."""
-    on_time, off_time = schedule.get('on_time'), schedule.get('off_time')
-    if not on_time or not off_time or on_time == off_time:
-        return None
-    local_start = datetime.fromtimestamp(start)
-    day = local_start.replace(hour=0, minute=0, second=0, microsecond=0)
-    if off_time < on_time:
-        day += timedelta(days=1)
-    hour, minute = map(int, off_time.split(':'))
-    candidate = day.replace(hour=hour, minute=minute)
-    for _ in range(24 * 60):
-        instants = [stamp for stamp in _local_instants(candidate, candidate.strftime('%H:%M')) if stamp > start]
-        if instants:
-            return min(instants)
-        candidate += timedelta(minutes=1)
-    return None
-
-
 MAX_ENDED_RECORDS = 64
 
 
@@ -102,7 +71,7 @@ def _persist_scheduled_ends() -> None:
             if entry.get('state') != 'pending':
                 continue
             lease = playback.snapshot_schedule_lease(entry['speaker'], operation_id)
-            if lease is None:
+            if lease is None and entry['schedule'].get('station_id'):
                 continue
             records.append({
                 'operation_id': operation_id,
@@ -110,6 +79,7 @@ def _persist_scheduled_ends() -> None:
                 'schedule': copy.deepcopy(entry['schedule']),
                 'end': entry['end'],
                 'lease': lease,
+                'quarantined': quarantine.holds(operation_id),
             })
     tmp_path: Path | None = None
     try:
@@ -156,13 +126,17 @@ def _restore_scheduled_ends(now: float) -> tuple[int, int]:
                     or not isinstance(speaker, str) or not speaker
                     or not isinstance(schedule, dict)
                     or isinstance(end, bool) or not isinstance(end, (int, float))
-                    or not isinstance(lease, dict)):
+                    or not (isinstance(lease, dict)
+                            or (lease is None and not schedule.get('station_id')))):
                 dropped += 1
                 continue
-            if end < now - 60.0:
+            if end < now - scheduled_off.MISSED_END_SECONDS:
                 dropped += 1
                 continue
-            if playback.restore_schedule_owner(speaker, op_id, lease):
+            owned = lease is not None and playback.restore_schedule_owner(speaker, op_id, lease)
+            if owned or not schedule.get('station_id'):
+                if record.get('quarantined') is True:
+                    quarantine.mark(op_id)
                 _scheduled_ends[op_id] = {
                     'speaker': speaker,
                     'schedule': copy.deepcopy(schedule),
@@ -170,7 +144,7 @@ def _restore_scheduled_ends(now: float) -> tuple[int, int]:
                     'state': 'pending',
                     'reason': None,
                     'late_seconds': 0.0,
-                    '_persisted': True,
+                    '_persisted': (quarantine.holds(op_id), owned),
                 }
                 restored += 1
             else:
@@ -180,13 +154,19 @@ def _restore_scheduled_ends(now: float) -> tuple[int, int]:
 
 
 def _capture_end(speaker: str, schedule: Schedule, outcome: dict[str, Any] | None, start: float) -> None:
-    if not outcome or not outcome.get('operation_id'):
-        return
-    end = _occurrence_end(start, schedule)
-    if end is None:
-        return
+    operation_id = outcome.get('operation_id') if outcome else None
+    if not operation_id:
+        if schedule.get('station_id'):
+            return
+        operation_id = uuid.uuid4().hex
+    end = scheduled_off.occurrence_end(start, schedule)
+    if end is not None:
+        _store_end(operation_id, speaker, schedule, end)
+
+
+def _store_end(operation_id: str, speaker: str, schedule: Schedule, end: float) -> None:
     with _end_lock:
-        _scheduled_ends[outcome['operation_id']] = {
+        _scheduled_ends[operation_id] = {
             'speaker': speaker, 'schedule': copy.deepcopy(schedule), 'end': end,
             'state': 'pending', 'reason': None, 'late_seconds': 0.0,
         }
@@ -657,17 +637,22 @@ def _queue_on_locked(speaker_name: str, schedule: Schedule, force: bool) -> dict
 
 def _execute_scheduled_off(speaker_name: str, schedule: Schedule, operation_id: str,
                            fade_duration: float) -> None:
-    op = playback.begin_schedule_off(speaker_name, operation_id, schedule)
+    with _end_lock:
+        late = _scheduled_ends.get(operation_id, {}).get('late_seconds', 0.0)
+    own_only = (late > scheduled_off.MISSED_END_SECONDS
+                or scheduled_off.routine_removed(speaker_name, schedule, current_config))
+    op, end_reason = routine_off.begin(speaker_name, operation_id, schedule, own_only)
     if op is None:
-        retained = playback.schedule_owner(speaker_name, operation_id)
-        end_state = 'unknown' if retained else 'skipped'
-        end_reason = 'shutdown_ownership_unconfirmed' if retained else 'schedule_no_longer_owner'
+        end_state = {'shutdown_ownership_unconfirmed': 'unknown',
+                     'other_routine_starting': 'pending',
+                     'shutdown_already_in_progress': 'pending'}.get(end_reason, 'skipped')
         with _end_lock:
             end = _scheduled_ends.get(operation_id)
             if end is not None:
                 end.update(state=end_state, reason=end_reason)
+        _persist_scheduled_ends()
         _log_with_fields(
-            logging.WARNING if retained else logging.INFO,
+            logging.WARNING if end_state == 'unknown' else logging.INFO,
             "Scheduled OFF skipped before execution.",
             speaker=speaker_name,
             schedule=schedule.get('name'),
@@ -698,7 +683,7 @@ def queue_off(speaker_name: str, schedule: Schedule, operation_id: str | None = 
     with _queue_lock:
         if CONTROL_WORKER_POOL is None and BACKGROUND_WORKER_POOL is None:
             return None
-        if operation_id is None:
+        if operation_id is None and schedule.get('station_id'):
             return {'state': 'skipped', 'reason': 'schedule_no_owned_occurrence', 'terminal': True}
         duration = schedule['fade_out_duration'] if fade_duration is None else fade_duration
         if not submit_control_task(_execute_scheduled_off, speaker_name, schedule, operation_id, duration):
@@ -707,32 +692,37 @@ def queue_off(speaker_name: str, schedule: Schedule, operation_id: str | None = 
 
 
 def _reconcile_ends(now: float) -> None:
-    """Reserve at most one end worker per still-owned captured occurrence."""
+    """Reserve at most one end worker per due captured occurrence."""
     changed = False
     with _end_lock:
         for operation_id, end in _scheduled_ends.items():
-            if end['state'] == 'pending' and not end.get('_persisted') and _scheduled_ends_path() is not None:
-                if playback.snapshot_schedule_lease(end['speaker'], operation_id) is not None:
-                    end['_persisted'] = True
+            if end['state'] == 'pending' and _scheduled_ends_path() is not None:
+                leased = playback.snapshot_schedule_lease(end['speaker'], operation_id) is not None
+                mark = (quarantine.holds(operation_id), leased)
+                if (leased or not end['schedule'].get('station_id')) and end.get('_persisted') != mark:
+                    end['_persisted'] = mark
                     changed = True
             if end['state'] != 'pending' or now < end['end']:
                 continue
             speaker, schedule = end['speaker'], end['schedule']
-            if not playback.schedule_owner(speaker, operation_id):
-                latest = playback.last(speaker)
-                if latest and latest.get('operation_id') == operation_id and not latest.get('terminal'):
-                    continue
-                end.update(state='skipped', reason='schedule_no_longer_owner')
+            owned = playback.schedule_owner(speaker, operation_id)
+            latest = playback.last(speaker)
+            if (not owned and latest and latest.get('operation_id') == operation_id
+                    and not latest.get('terminal')):
+                continue
+            late = max(0.0, now - end['end'])
+            refusal = scheduled_off.end_refusal(speaker, schedule, owned, late, current_config)
+            if refusal:
+                end.update(state='skipped', reason=refusal)
                 changed = True
                 _log_with_fields(
                     logging.INFO,
-                    "Scheduled OFF skipped: ownership released.",
+                    "Scheduled OFF skipped.",
                     speaker=speaker,
                     schedule=schedule.get('name'),
-                    reason='schedule_no_longer_owner',
+                    reason=refusal,
                 )
                 continue
-            late = max(0.0, now - end['end'])
             duration = max(0.0, schedule['fade_out_duration'] - late)
             end['late_seconds'] = late
             end.update(state='dispatching', reason='end_queued')
@@ -818,7 +808,8 @@ def get_schedule_runtime(speaker_name: str) -> list[dict[str, Any]]:
         off_stamp = captured['end'] if captured else (next_candidate[0] if next_candidate and next_candidate[1] == 'off' else None)
         duration = captured['schedule']['fade_out_duration'] if captured else schedule['fade_out_duration']
         outcome = last if last and last['schedule_name'] == schedule['name'] else None
-        off_only = not schedule['on_time'] and bool(schedule['off_time'])
+        radio = bool(schedule.get('station_id'))
+        off_only = radio and not schedule['on_time'] and bool(schedule['off_time'])
         end_state = captured['state'] if captured else ('skipped' if off_only else None)
         result.append({'schedule_name': schedule['name'], 'paused': schedule['paused'],
                        'next_run': next_run, 'timezone': _server_timezone(),
@@ -827,8 +818,8 @@ def get_schedule_runtime(speaker_name: str) -> list[dict[str, Any]]:
                        'intended_shutdown': datetime.fromtimestamp(off_stamp + duration).astimezone().isoformat() if off_stamp is not None else None,
                        'end_state': end_state, 'end_reason': captured['reason'] if captured else ('schedule_no_owned_occurrence' if off_only else None),
                        'end_late_seconds': captured['late_seconds'] if captured else None,
-                       'ownership_released': bool(captured and end_state == 'skipped'),
-                       'startup_ownership_lost': _startup_ownership_lost,
+                       'ownership_released': bool(radio and captured and end_state == 'skipped'),
+                       'startup_ownership_lost': radio and _startup_ownership_lost,
                        'fade_state': outcome.get('fade_state') if outcome else None,
                        'shutdown_state': outcome.get('shutdown_state') if outcome else None,
                        'last_outcome': outcome})
@@ -1005,6 +996,10 @@ def run_scheduler_loop() -> None:
                         if schedule.get("paused", False):
                             continue
 
+                        with _end_lock:
+                            if scheduled_off.routine_off_due(speaker_name, schedule, now_stamp,
+                                                             current_time_str, _scheduled_ends.values()):
+                                _store_end(uuid.uuid4().hex, speaker_name, schedule, now_stamp)
                         days = schedule.get("days")
                         if days and current_day not in days:
                             continue

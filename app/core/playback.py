@@ -4,13 +4,13 @@ Only fresh device readback establishes speaker-reported Playing, never audibilit
 No command is retried. Failed/ambiguous writes leave volume as-is, without rollback.
 """
 import copy
-import math
 import threading
 import time
 import uuid
 from typing import Any, Callable, Mapping, TypedDict
 
-from app.core import control, discovery, status
+from app.core import control, discovery, quarantine, status
+from app.core.fade import next_fade_target as _next_fade_target
 
 START_DEADLINE_SECONDS = 30.0
 RECOVERY_DEADLINE_SECONDS = 15.0
@@ -60,6 +60,7 @@ def reset() -> None:
         _bindings.clear()
         _device_owners.clear()
         _radio_idle.clear()
+        quarantine.clear()
 
 
 def last(speaker: str) -> dict[str, Any] | None:
@@ -228,6 +229,16 @@ def _resolve_pending_schedule_volume(speaker: str, operation_id: str) -> None:
             op['pending_volume'] = None
 
 
+def _preempt_fade_up(op: Operation) -> threading.Event | None:
+    """Stop further fade-up writes and return the event of one still in flight."""
+    op['preempt_fade_up'] = True
+    if op['pending_volume'] is None:
+        op['changed'].set()
+    elif not op['volume_done'].is_set():
+        return op['volume_done']
+    return None
+
+
 def begin_schedule_off(speaker: str, operation_id: str, schedule: Mapping[str, Any]) -> Operation | None:
     """Atomically transfer only the exact verified automatic occurrence to OFF."""
     from app.core import radio_relay
@@ -238,11 +249,7 @@ def begin_schedule_off(speaker: str, operation_id: str, schedule: Mapping[str, A
             if (previous['outcome'].get('schedule_name') == schedule.get('name')
                     and (not schedule.get('speaker_id') or previous['device_id'] == schedule['speaker_id'])
                     and not previous['outcome'].get('terminal')):
-                previous['preempt_fade_up'] = True
-                if previous['pending_volume'] is None:
-                    previous['changed'].set()
-                elif not previous['volume_done'].is_set():
-                    wait_event = previous['volume_done']
+                wait_event = _preempt_fade_up(previous)
     if wait_event is not None:
         wait_event.wait(timeout=8.5)
     _resolve_pending_schedule_volume(speaker, operation_id)
@@ -815,6 +822,10 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
     with _lock:
         mutex = _write_locks.setdefault(key, threading.RLock())
     with mutex:
+        if (op['outcome'].get('adopts_current_audio')
+                and quarantine.holds(op['outcome'].get('stops_operation_id'))):
+            finish(op, 'unknown', 'shutdown_ownership_unconfirmed')
+            return False
         if op['verified'] and op['changed'].is_set():
             op['changed'].clear()
             if not _guard(op):
@@ -832,6 +843,7 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
             with _lock:
                 op['outcome']['in_flight'] = False
         if not confirmed:
+            quarantine.mark(op['outcome']['operation_id'])
             finish(op, 'unknown', 'command_not_confirmed')
             return False
         return current(op)
@@ -956,9 +968,13 @@ def _same_session(op: Operation, data: status.PlaybackState) -> bool:
         allowed_status = (current_status in {'PLAYING', 'BUFFERING'}
                           if op['initial_state'] in {'PLAYING', 'BUFFERING'}
                           else current_status == op['initial_state'])
-        if op['outcome'].get('scheduled_shutdown'):
+        adopted = op['outcome'].get('adopts_current_audio')
+        if op['outcome'].get('scheduled_shutdown') and not adopted:
             return _matches_op(op, data) and allowed_status
         actual = data.get('content_identity') or {'source': data.get('source_type', '')}
+        if adopted and expected.get('source') == 'STORED_MUSIC':
+            return allowed_status and all(
+                actual.get(key) == expected.get(key) for key in ('source', 'sourceAccount'))
         return bool(expected.get('source')) and actual == expected and allowed_status
     return _matches_op(op, data) and current_status in {'PLAYING', 'BUFFERING'}
 
@@ -1071,50 +1087,6 @@ def _volume(op: Operation, value: int) -> bool:
         return current(op)
     finally:
         op['volume_done'].set()
-
-
-def _next_fade_target(
-    start_vol: int,
-    end_vol: int,
-    current_vol: int,
-    elapsed: float,
-    duration: float,
-    *,
-    curve: str = 'linear',
-) -> tuple[int, float]:
-    """Compute the next monotonic fade target and due offset from elapsed time."""
-    if duration <= 0.0:
-        return end_vol, 0.0
-    if curve == 'gentle':
-        progress = min(1.0, max(0.0, elapsed) / duration)
-        if start_vol < end_vol:
-            total = end_vol - start_vol
-            exponent = 1.6
-            steps_elapsed = min(total, int(math.floor((progress ** exponent) * total + 1e-9)))
-            target = max(current_vol + 1, min(end_vol, start_vol + steps_elapsed))
-            due = duration * (((target - start_vol) / total) ** (1.0 / exponent))
-            return target, due
-        total = start_vol - end_vol
-        if total <= 0:
-            return end_vol, 0.0
-        exponent = 1.4
-        steps_elapsed = min(total, int(math.floor((progress ** exponent) * total + 1e-9)))
-        target = min(current_vol - 1, max(end_vol, start_vol - steps_elapsed))
-        due = duration * (((start_vol - target) / total) ** (1.0 / exponent))
-        return target, due
-    if start_vol < end_vol:
-        total = end_vol - start_vol
-        steps_elapsed = min(total, int(math.floor(max(0.0, elapsed) * total / duration + 1e-9)))
-        target = max(current_vol + 1, min(end_vol, start_vol + steps_elapsed))
-        due = duration * (target - start_vol) / total
-        return target, due
-    total = start_vol - end_vol
-    if total <= 0:
-        return end_vol, 0.0
-    steps_elapsed = min(total, int(math.floor(max(0.0, elapsed) * total / duration + 1e-9)))
-    target = min(current_vol - 1, max(end_vol, start_vol - steps_elapsed))
-    due = duration * (start_vol - target) / total
-    return target, due
 
 
 def run_on(op: Operation, preset: int | None, volume: int, source: str | None = None,

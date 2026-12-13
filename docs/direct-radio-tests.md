@@ -121,10 +121,11 @@ Wisp-hosted, per-speaker MP3 stream:
    and unmuted state. Only then release audio; verify reported playback at zero
    before the configured fade to the requested volume.
 4. Keep the stream lease until that routine's OFF, explicit local override,
-   disconnect, failure, or shutdown. A stale routine's OFF cannot stop a later
-   routine or station. OFF fades to zero and sends one guarded Stop; the observed
-   `INVALID_SOURCE`/paused transition is “acknowledged inactive”, not verified
-   `STOPPED`. No volume restoration or source rollback is attempted.
+   disconnect, failure, or shutdown. A stale radio routine's OFF cannot stop a later
+   routine or station. A scheduled OFF fades to zero, sends one guarded Stop, then one
+   POWER toggle and waits for fresh Standby; the post-Stop `INVALID_SOURCE`/paused
+   transition alone is “acknowledged inactive”, not powered off. A listening Stop sends
+   no POWER. No volume restoration or source rollback is attempted.
 
 Every speaker has its own upstream, token, volume gate and lifetime—even when two
 speakers select the same station. Stopping one does not stop another. Eight MP3

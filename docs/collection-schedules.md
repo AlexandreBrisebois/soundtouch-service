@@ -12,7 +12,7 @@ Missing registration, unavailable NAS, ambiguous/missing content or changed spea
 identity skips that ON occurrence with a reason before source/volume writes. Wisp
 never substitutes Button 1 or other audio, never catches up the missed occurrence,
 and checks again at the next normal occurrence. Temporary outages do not pause or
-delete a routine. Existing OFF timing and behavior are unchanged.
+delete a routine. The routine's OFF time still applies: it turns off whatever is playing.
 
 Explicit library removal or replacement of a scheduled physical button is different:
 affected routines are retained but paused with a review reason. Recovery does not

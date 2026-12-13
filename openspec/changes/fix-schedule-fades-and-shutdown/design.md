@@ -88,3 +88,16 @@ Cover preset/favorite NAS items and direct folder/playlist collections with the 
 ## Open Questions
 
 Deferrable evidence: deployed revision; native versus relay for each affected station; the MP3 source binding; hardware model/firmware; actual/target readback latency and post-Stop state. These decide qualification fixtures and adapter support, not the selected OFF timing. A missing safe awake-state proof must block that adapter's power-off claim.
+
+## Reversal, 2026-12-13: the OFF time always applies to non-radio routines
+
+The owner reversed the "protected non-radio OFF" policy in Decision 2: when the OFF time of a routine with no station arrives, Wisp fades and powers off whatever the speaker is playing ("it turns off the music I started", "the OFF time always applies"). This covers manual music, volume or source changes, a skipped ON, OFF-only routines and Cancel automation. It restores the main specification's non-radio rule. The delta specs carry the current contract; the parts of Decisions 2 and 5 that protect manual audio, skip OFF-only routines or lose non-radio shutdown at restart are superseded.
+
+Unchanged: radio routines act only while their own session owns the speaker; POWER needs fresh identity-matched known-awake state and is sent at most once; an ambiguous acknowledgement quarantines that occurrence; a takeover during the OFF fade cancels it.
+
+Implementation judgements, not owner decisions:
+
+- Another routine's automatic occurrence that currently owns the speaker is left alone. "Currently" is checked with a fresh read, so an ON-only routine whose audio was replaced hours ago does not block a later OFF.
+- A paused routine does nothing at OFF, including a captured end. A deleted or renamed routine keeps its captured end, but that end acts only on audio its own occurrence still owns. A non-radio routine's current OFF time applies even when an earlier end already ran that day.
+- A non-radio end more than 60 seconds late is skipped unless its own occurrence still owns the speaker, matching the restart tolerance.
+- One speaker has at most one shutdown in progress, so two routines ending together cannot toggle POWER twice.

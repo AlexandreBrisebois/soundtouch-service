@@ -149,8 +149,9 @@ would require a separate explicit decision after checking device references.
 Choose the speaker, days, ON/OFF times, volume and fades. No physical button is
 required or consumed, even for the seventh station. The routine persists station
 and speaker IDs; scheduled ON uses the same direct selection but stays polite
-when the speaker is already active. OFF retains its existing stop-whatever-plays
-behavior. Existing preset, NAS-favorite and AUX routines remain unchanged.
+when the speaker is already active. A station routine's OFF acts only while its own
+playback still owns the speaker. Preset, NAS-favorite and AUX routines turn off
+whatever is playing at their OFF time.
 
 A routine may select either a saved station or a preset favorite, not both.
 Removing a station from the library keeps already configured routines working

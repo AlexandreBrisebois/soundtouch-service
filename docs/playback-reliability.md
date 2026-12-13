@@ -94,7 +94,22 @@ is no speaker-side atomic ownership API: same-source/same-volume actions and cha
 inside an in-flight command cannot always be distinguished. Physical-button interception
 is not instantaneous or infallible; real-device race qualification remains necessary.
 
-**Occurrence-bound scheduled OFF:** scheduled OFF acts only on the exact verified automatic occurrence that started playback, across native radio, relay radio, preset/favorite NAS MP3, direct collections, and AUX. Manual Run Now, manual presets/volume/power, Cancel automation, and physical overrides release ownership so scheduled OFF skips rather than stopping manual audio. Fade-out begins at the configured OFF time and requests one verified POWER toggle after fade-down (and after bounded post-Stop confirmation for relay radio), polling up to 5 seconds for fresh Standby readback. Transient `BUFFERING` or verified child-track advancement inside a bound `STORED_MUSIC` collection does not falsely cancel fades or OFF.
+**Scheduled OFF, routine without a radio station** (preset, favorite, collection, AUX): the
+OFF time always applies. Wisp fades and powers off whatever the speaker is playing, including
+music you started yourself, a volume or source you changed, audio that made the scheduled ON
+skip, and after Cancel automation. A routine with only an OFF time does the same. It leaves
+the speaker alone when another routine's automatic playback still owns it, when the routine is
+paused or the day is not selected, and when the speaker is in Standby or its state is unknown.
+
+**Scheduled OFF, radio station routine:** acts only while that routine's own playback still
+owns the speaker. Manual Run Now, presets, volume, power, Cancel automation and physical
+changes release it, so its OFF skips.
+
+**Both:** fade-out begins at the configured OFF time and one verified POWER toggle follows it
+(after bounded post-Stop confirmation for relay radio), with up to 5 seconds of fresh Standby
+readback. A volume or source change during the fade cancels it. An unconfirmed command blocks
+every later automatic write for that occurrence, OFF included. Transient `BUFFERING` and track
+advancement inside NAS music do not cancel a fade.
 
 ## Budgets and schedules
 
@@ -109,11 +124,13 @@ is not instantaneous or infallible; real-device race qualification remains neces
   end unknown rather than extend indefinitely. Exact audible timing is not promised.
 - Server-local `TZ` owns scheduling, as before. Next-run timestamps include UTC offsets.
   Spring-forward gaps are skipped; a repeated fall-back wall minute fires at most once
-  per local date/process. Outstanding owned ends reconcile in-process if delayed, trimming
-  late fade-out to the remaining window, without catching up missed ON minutes.
+  per local date/process. Outstanding ends reconcile in-process if delayed, trimming
+  late fade-out to the remaining window, without catching up missed ON minutes. An end more
+  than 60 seconds late acts only on the audio its own occurrence still owns.
 - Startup wall minutes already in progress are skipped for automatic ON to prevent replay
-  after restart. Restart clears operation ownership and warns that previous scheduled
-  shutdowns cannot be confirmed automatically.
+  after restart. Restart clears operation ownership unless persisted ends restore it. A
+  routine without a radio station still turns off at its OFF time; a radio routine warns that
+  its previous scheduled shutdown cannot be confirmed automatically.
 
 ## Qualification
 

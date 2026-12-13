@@ -14,6 +14,7 @@ The format is based on Keep a Changelog and this project aims to follow Semantic
 ### Changed
 
 - Dependency vulnerability audit now blocks CI on failures.
+- The off time of a routine without a radio station now always applies: it fades and powers off whatever is playing, unless another routine owns the speaker.
 - Contributor workflow now includes required local pre-commit hooks.
 
 ### Fixed

@@ -81,6 +81,13 @@ def scheduled_off(op):
         {'name': op['outcome']['schedule_name'], 'speaker_id': op['device_id']})
 
 
+def queue_off_now(monkeypatch, name):
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, 'BACKGROUND_WORKER_POOL', object())
+        patch.setattr(jobs, 'submit_background_task', lambda callback, *args: callback(*args) or True)
+        return jobs.queue_off('A', {'name': name, 'speaker_id': 'A', 'fade_out_duration': 0})
+
+
 def sleep_off(monkeypatch, speaker='A'):
     fired = []
 
@@ -443,13 +450,22 @@ def test_base_rejects_loopback_wildcard_multicast(url):
 @pytest.mark.parametrize('name', ['Older NAS routine', 'Older AUX routine', 'Older preset routine'])
 def test_unrelated_nonradio_schedule_off_never_revokes_radio(device, radio, monkeypatch, name):
     active = start(schedule='Test station')
+    active['outcome']['automatic_schedule'] = True
+    playback.confirm_schedule_owner(active)
     before = list(device[1])
-    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', object())
-    result = jobs.queue_off('A', {'name': name, 'speaker_id': 'A', 'fade_out_duration': 0})
-    assert result['state'] == 'skipped'
+    result = queue_off_now(monkeypatch, name)
+    assert result['state'] == 'accepted'
     assert playback.current(active)
     assert not radio[0][0].closed
     assert device[1] == before
+
+
+def test_nonradio_schedule_off_powers_off_manual_relay_radio(device, radio, monkeypatch):
+    start(schedule='Test station')
+    queue_off_now(monkeypatch, 'Older NAS routine')
+    assert device[1][-3:] == [('A', 'volume', 0), ('A', 'Stop'), ('A', 'power')]
+    assert relay.for_device('A') is None
+    assert playback.last('A')['reason'] == 'speaker_reported_standby'
 
 
 def test_eof_between_last_guard_and_finish_cannot_resurrect_playing_metadata(device, radio, monkeypatch):
