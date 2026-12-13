@@ -481,7 +481,7 @@ def test_readiness_api_is_read_only_and_has_no_cache_or_stream_probe(device, rad
     assert not radio[0] and not device[1]
 
 
-def test_next_scheduled_radio_cycle_accepts_only_own_fresh_inactive_stop(device, radio, monkeypatch):
+def test_next_sleep_timer_radio_cycle_accepts_only_own_fresh_inactive_stop(device, radio, monkeypatch):
     start()
     sleep_off(monkeypatch)
     assert device[0]('A')['source'] == 'INVALID_SOURCE'
