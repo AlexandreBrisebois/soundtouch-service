@@ -22,7 +22,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_MAX_AGE_SECONDS = 15.0
 
 _speaker_state: dict[str, dict[str, Any]] = {}
-# Wall-clock timestamps are returned to clients; elapsed age uses a monotonic clock.
 _playback_observed_at: dict[str, float] = {}
 _volume_observed_at: dict[str, float] = {}
 _state_lock = threading.Lock()
@@ -57,8 +56,6 @@ def update_cache(name: str, data: dict[str, Any]) -> None:
         current = _speaker_state.setdefault(name, {})
         now = time.time()
         if "status" in data or "source" in data or "raw_state" in data:
-            # Playback snapshots replace their old fields, so Standby or an error
-            # cannot retain a previous track, content identity, or error message.
             current = {
                 key: current[key]
                 for key in ("volume", "volume_updated_at")
@@ -72,7 +69,6 @@ def update_cache(name: str, data: dict[str, Any]) -> None:
             current["volume"] = data["volume"]
             current["volume_updated_at"] = now
             _volume_observed_at[name] = time.monotonic()
-        # Kept for API compatibility; this is not used as playback freshness.
         current["updated_at"] = now
 
 
@@ -98,7 +94,6 @@ def _is_current_listener(
 def _update_listener_cache(
     name: str, data: status.PlaybackState | dict[str, Any], stop_event: threading.Event, ws: websocket.WebSocketApp
 ) -> None:
-    # Keep ownership checking and publication atomic against replacement/shutdown.
     with _listener_lock:
         if not _is_current_listener(name, stop_event, ws):
             return
@@ -107,7 +102,6 @@ def _update_listener_cache(
             invalidate_cache(name)
             return
         update_cache(name, dict(data))
-    # Avoid coupling cache locks to the operation registry/write lock.
     from app.core import playback
     playback.observe_external(name, dict(data))
 
@@ -157,8 +151,6 @@ def _on_message(
                         ws,
                     )
             elif update.tag == "volumeUpdated":
-                # volumeUpdated is often empty; the HTTP read can outlive this
-                # connection, so check its generation again before publishing.
                 volume = status.get_volume(ip)
                 if volume is not None:
                     _update_listener_cache(speaker_name, {"volume": volume}, stop_event, ws)
@@ -182,8 +174,6 @@ def _on_error(
     stop_event: threading.Event,
 ) -> None:
     if _disconnect_listener(speaker_name, stop_event, ws):
-        # Callback errors do not always terminate run_forever themselves. Close
-        # this connection so the loop can reconnect instead of ignoring it forever.
         _close_sockets([ws])
     logger.warning("WebSocket error for %s: %s", speaker_name, type(error).__name__)
 
@@ -246,7 +236,6 @@ def _close_sockets(sockets: list[websocket.WebSocketApp]) -> None:
 
 def start_ws_listeners(devices: list[dict[str, str]]) -> None:
     """Reconcile listeners with discovery, including changed addresses and removals."""
-    # Names may collide: never pick the last advertised speaker silently.
     counts: dict[str, int] = {}
     for device in devices:
         counts[device.get('name', '')] = counts.get(device.get('name', ''), 0) + 1
