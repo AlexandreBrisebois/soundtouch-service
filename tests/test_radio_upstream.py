@@ -348,11 +348,25 @@ def test_startup_close_failure_releases_slot(transport, monkeypatch):
 def test_qualified_stream_replaces_startup_deadline_with_idle_timeout(monkeypatch):
     local, peer = socket.socketpair()
     monkeypatch.setattr(http.client.HTTPConnection, 'connect', lambda self: setattr(self, 'sock', local))
-    connection = u._Connection('8.8.8.8', 'radio.example', 80, False, time.monotonic() + .05)
+    timers = []
+
+    class Timer:
+        def __init__(self, delay, callback):
+            self.canceled = False
+            timers.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            self.canceled = True
+
+    monkeypatch.setattr(u.threading, 'Timer', Timer)
+    connection = u._Connection('8.8.8.8', 'radio.example', 80, False, time.monotonic() + 5)
     connection.connect()
     try:
         connection.streaming(7)
-        connection.timer.join(1)
+        assert [timer.canceled for timer in timers] == [True]
         assert local.gettimeout() == 7
         peer.send(b'live')
         assert local.recv(4) == b'live'

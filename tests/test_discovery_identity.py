@@ -333,6 +333,7 @@ def test_wait_for_an_existing_scan_is_bounded(monkeypatch):
 
 def test_queued_identity_reads_are_canceled_once_the_budget_is_spent(monkeypatch):
     release = threading.Event()
+    started = threading.Event()
     calls = []
     executors = []
 
@@ -343,6 +344,7 @@ def test_queued_identity_reads_are_canceled_once_the_budget_is_spent(monkeypatch
 
     def slow_info(ip):
         calls.append(ip)
+        started.set()
         release.wait(2)
         return "LATE"
 
