@@ -77,3 +77,9 @@ def test_external_playback_allows_only_spotify_and_hides_private_values(monkeypa
         'guidance': 'Start playback from the Spotify app.',
     }]
     assert 'private' not in str(library.external_playback(sources))
+
+
+def test_external_playback_ignores_other_sources_when_judging_spotify_readiness():
+    local = {'source': 'STORED_MUSIC', 'ready': True}
+    assert library.external_playback([local]) == []
+    assert library.external_playback([local, {'source': 'SPOTIFY', 'ready': False}])[0]['ready'] is False
