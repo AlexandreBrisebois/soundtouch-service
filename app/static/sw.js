@@ -2,7 +2,8 @@ const CACHE_NAME = 'soundtouch-v1';
 const ASSETS = [
   '/',
   '/app-static/manifest.json',
-  '/app-static/icon.png'
+  '/app-static/icon.png',
+  '/app-static/theme.js'
 ];
 
 self.addEventListener('install', (event) => {

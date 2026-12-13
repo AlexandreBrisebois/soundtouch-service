@@ -34,7 +34,7 @@ def run(body):
 def test_install_stores_the_app_shell_for_offline_use():
     run('''
 await dispatch('install');
-assert.deepEqual([...stored], [['soundtouch-v1', ['/', '/app-static/manifest.json', '/app-static/icon.png']]]);
+assert.deepEqual([...stored], [['soundtouch-v1', ['/', '/app-static/manifest.json', '/app-static/icon.png', '/app-static/theme.js']]]);
 ''')
 
 

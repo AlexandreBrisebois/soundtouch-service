@@ -17,6 +17,7 @@ function page({ stored = null, systemDark = false, meta = true, matchMedia = tru
                 storage = true, buttons = false } = {}) {
   const attrs = {}, store = {}, metaContent = {}, listeners = {}, clicks = [];
   if (stored !== null) store['wisp-theme'] = stored;
+  const inPage = [];
   const themeButtons = (buttons ? ['light', 'dark'] : []).map(choice => ({
     dataset: { themeChoice: choice }, classes: {}, attrs: {},
     classList: { toggle(name, on) { this.owner.classes[name] = on; } },
@@ -34,7 +35,7 @@ function page({ stored = null, systemDark = false, meta = true, matchMedia = tru
       },
       querySelector: selector => (meta && selector === 'meta[name="theme-color"]'
         ? { setAttribute: (name, value) => { metaContent[name] = value; } } : null),
-      querySelectorAll: selector => (selector === '.theme-btn[data-theme-choice]' ? themeButtons : []),
+      querySelectorAll: selector => (selector === '.theme-btn[data-theme-choice]' ? inPage : []),
     },
     window: matchMedia ? { matchMedia: query => {
       assert.equal(query, '(prefers-color-scheme: dark)');
@@ -46,9 +47,10 @@ function page({ stored = null, systemDark = false, meta = true, matchMedia = tru
     } : undefined,
   });
   return { context, attrs, store, metaContent, listeners, clicks, system, themeButtons,
+           render: () => inPage.push(...themeButtons),
            run: code => vm.runInContext(code, context) };
 }
-const load = options => { const p = page(options); p.run(SOURCE); return p; };
+const load = options => { const p = page(options); p.run(SOURCE); p.render(); return p; };
 const pressed = p => p.themeButtons.map(b => [b.attrs['aria-pressed'], b.classes.active]);
 const LIGHT = '#F8F5F0', DARK = '#161513';
 '''

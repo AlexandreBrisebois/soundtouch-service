@@ -667,7 +667,7 @@ let playbackRefreshGeneration = 0;
 let stationNames = {};
 const pendingRuns = new Set();
 
-bindThemeControls();
+if (typeof bindThemeControls === 'function') bindThemeControls();
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
