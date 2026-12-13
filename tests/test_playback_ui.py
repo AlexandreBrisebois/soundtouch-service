@@ -6,7 +6,6 @@ import re
 import shutil
 import subprocess
 
-import pytest
 
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "app" / "templates" / "index.html"
@@ -14,8 +13,7 @@ NODE = shutil.which("node")
 
 
 def run_ui_checks(checks, *, include_modules=False):
-    if NODE is None:
-        pytest.skip("Node is unavailable; UI source assertions still run")
+    assert NODE, 'Node is required to run the UI tests'
     source = re.findall(r"<script>(.*?)</script>", TEMPLATE.read_text(), re.S)[-1]
     harness = r"""
 const vm = require('node:vm');
