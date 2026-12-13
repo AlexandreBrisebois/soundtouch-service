@@ -436,7 +436,6 @@ def api_add_schedule(speaker_name: str) -> tuple[Any, int]:
         origin_revision = jobs.schedule_revision(existing)
       except ValueError as exc:
         return jsonify(error=str(exc)), 409
-    # Preserve durable collection intent in old-client edits; source replacement is explicit.
     if existing and "collection" in existing and isinstance(data, dict) and "collection" not in data:
       if data.get("replace_source") is not True and not ("collection" in data and data["collection"] is None):
         if any(data.get(key) not in (None, "") for key in ("station_id", "favorite_id", "preset", "source")):
@@ -476,7 +475,6 @@ def api_add_schedule(speaker_name: str) -> tuple[Any, int]:
         return jsonify({"errors": {"collection": str(exc)}}), 400
       normalized.pop("preset", None)
       normalized.pop("source", None)
-    # Older clients omit favorite_id; do not silently remove protection on edit.
     if isinstance(data, dict) and "favorite_id" not in data and existing and existing.get("favorite_id") and data.get("replace_source") is not True and "collection" not in data:
       normalized["favorite_id"] = existing["favorite_id"]
     if isinstance(data, dict) and "station_id" not in data and existing and existing.get("station_id") and data.get("replace_source") is not True and "collection" not in data:
@@ -518,7 +516,6 @@ def api_add_schedule(speaker_name: str) -> tuple[Any, int]:
       except ValueError as exc:
         return jsonify({"errors": {"speaker_id": str(exc)}}), 400
 
-    # Editing a legacy client payload must not silently drop an existing identity binding.
     if "speaker_id" not in normalized:
       previous_name = normalized.get("previous_name") or normalized["name"]
       existing = next((item for item in jobs.get_current_config().get(speaker_name, [])
@@ -771,7 +768,6 @@ def api_discover() -> Any:
 
     devices = discovery.get_all_cached_devices()
     if not devices and not force_refresh:
-      # Best-effort warmup for first page load when background scan is not ready yet.
       discovery.safe_refresh_cache()
       devices = discovery.get_all_cached_devices()
 
@@ -799,12 +795,10 @@ def api_status(speaker_name: str) -> tuple[Any, int]:
     if not ip:
         return jsonify({"error": "Speaker not found"}), 404
         
-    # Phase 2: Prioritize memory cache (WebSocket push)
     cached = speaker_cache.get_speaker_state(speaker_name)
     if cached:
         return jsonify(_public_state({"speaker": speaker_name, "ip": ip, **cached}))
         
-    # Fallback status check if cache not ready
     status_data = status.get_now_playing(ip)
     volume      = status.get_volume(ip)
     return jsonify(_public_state({"speaker": speaker_name, "ip": ip, "volume": volume, **status_data}))
