@@ -551,7 +551,7 @@ def test_native_readiness_does_not_require_direct_diagnostic(rig, monkeypatch):
     assert radio['available'] is False
     assert radio['native_preset'] == {
         'available': False, 'blockers': ['radio_preset_assignment_unsupported']}
-    assert radio['station_playback']['available'] is False  # /select not advertised
+    assert radio['station_playback']['available'] is False
 
 
 def test_overview_allows_spotify_connect_and_preserves_supported_workflows(rig, monkeypatch):

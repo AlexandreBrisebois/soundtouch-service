@@ -104,7 +104,7 @@ def test_fetch_caps_redirects_and_cancel(net):
     replies.append(Reply(status=302, headers={'Location': 'https://127.0.0.1/private'}))
     with pytest.raises(UpstreamError):
         f.fetch(hls.PLAYLIST, 20)
-    assert len(calls) == 2  # unapproved redirect never connects
+    assert len(calls) == 2
     f.close()
     with pytest.raises(UpstreamError):
         f.fetch(hls.PLAYLIST, 20)
@@ -136,7 +136,6 @@ def test_sequence_failures(second):
     stream.error = None
     stream.worker_done = threading.Event()
     stream._write = lambda data: None
-    # Replace wait to poll immediately; bounded invalid second playlist ends loop.
     stream.closed.wait = lambda timeout: len(calls) >= 2
     stream._feed()
     assert stream.error is not None
@@ -308,12 +307,12 @@ def test_cleanup_exceptions_do_not_skip_reap_and_slots_need_both_barriers(monkey
     stream.close()
     assert len(signals) == 2
     assert stream.process_reaped
-    assert not slots.acquire(blocking=False)  # process reaped, worker still pending
+    assert not slots.acquire(blocking=False)
     stream.worker_done.set()
     stream._release_slot()
     assert slots.acquire(blocking=False)
     stream.close()
-    assert not slots.acquire(blocking=False)  # idempotent release
+    assert not slots.acquire(blocking=False)
 
 
 def test_capacity_held_when_reap_unconfirmed(monkeypatch):

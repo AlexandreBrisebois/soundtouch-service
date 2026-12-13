@@ -415,7 +415,7 @@ def test_status_redacts_private_identity_without_losing_display_fields(monkeypat
         assert body[key] == state[key]
     assert body["nested"] == [{"keep": "display"}]
     assert "private-" not in response.get_data(as_text=True)
-    assert "content_identity" in state  # Serialization must not mutate the cache.
+    assert "content_identity" in state
 
 
 def test_schedule_edit_preserves_existing_identity_binding(monkeypatch):

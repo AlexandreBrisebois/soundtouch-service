@@ -180,7 +180,7 @@ def test_relay_fade_in_volume_timeout_retains_lease_and_allows_scheduled_shutdow
     def set_volume(ip, value, **kwargs):
         if value == 1:
             device[1].append((ip, 'volume', value))
-            return True  # speaker lags and stays at 0/0 until later
+            return True
         return original_set_volume(ip, value, **kwargs)
 
     monkeypatch.setattr(relay_playback.control, 'set_volume', set_volume)
@@ -191,7 +191,6 @@ def test_relay_fade_in_volume_timeout_retains_lease_and_allows_scheduled_shutdow
     assert relay.for_device('A') is not None
     assert not radio[0][0].closed
 
-    # Speaker eventually settles to pending volume 1.
     device[0]('A').update(volume=1, target=1)
     monkeypatch.setattr(relay_playback.control, 'set_volume', original_set_volume)
     calls = []

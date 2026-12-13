@@ -52,7 +52,7 @@ def radio(device, monkeypatch):
             token = kwargs['CurrentURI'].split('/')[-2]
             iterator, cleanup = relay.consumer(token, ip, Socket())
             assert next(iterator) == b''
-            assert streams[-1].reads == 0  # headers, never audio, at reset volume 10
+            assert streams[-1].reads == 0
             consumers.append((iterator, cleanup))
         return value
     monkeypatch.setattr(direct_radio, '_soap', soap)
@@ -104,7 +104,7 @@ def sleep_off(monkeypatch, speaker='A'):
     return playback.last(speaker)
 
 
-def test_scheduled_start_gate_opens_only_after_actual_and_target_zero(device, radio, monkeypatch):
+def test_scheduled_start_zeroes_volume_reset_by_set_uri_before_gate_opens(device, radio, monkeypatch):
     original = relay.release
     def release(session, owner):
         d = device[0](session['speaker_ip'])
@@ -519,7 +519,7 @@ def test_radio_idle_provenance_never_survives_override_or_ambiguous_state(device
 def test_owned_idle_permission_is_consumed_by_failed_start(device, radio, monkeypatch):
     start()
     sleep_off(monkeypatch)
-    playback.observe_external('A', {'volume': 0})  # expected own-volume echo is harmless
+    playback.observe_external('A', {'volume': 0})
     device[0]('A').update(volume=4, target=4)
     assert start(schedule='Failed start')['outcome']['state'] != 'playing'
     device[0]('A').update(volume=0, target=0)

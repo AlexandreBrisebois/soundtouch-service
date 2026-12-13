@@ -205,7 +205,6 @@ def test_tls_failure_not_retried(transport):
 
 
 def test_close_interrupts_blocked_socket_read():
-    # Local socketpair only; no external network or speaker.
     local, peer = socket.socketpair()
     connection = u._Connection('8.8.8.8', 'radio.example', 80, False, time.monotonic() + 15)
     connection.transport = local
@@ -289,13 +288,13 @@ def test_dns_error_is_classified(transport, monkeypatch):
 
 
 @pytest.mark.parametrize('header', [
-    b'\xff\xfd\x92',  # Layer II
-    b'\xff\xff\x92',  # Layer I
-    b'\xff\xeb\x92',  # reserved MPEG version
-    b'\xff\xfb\x9c',  # reserved sample rate
-    b'\xff\xfb\x02',  # free bitrate unsupported
-    b'\xff\xfb\xf2',  # invalid bitrate
-    b'\xff\xf1\x92',  # AAC ADTS, no MPEG layer
+    pytest.param(b'\xff\xfd\x92', id='layer-ii'),
+    pytest.param(b'\xff\xff\x92', id='layer-i'),
+    pytest.param(b'\xff\xeb\x92', id='reserved-mpeg-version'),
+    pytest.param(b'\xff\xfb\x9c', id='reserved-sample-rate'),
+    pytest.param(b'\xff\xfb\x02', id='unsupported-free-bitrate'),
+    pytest.param(b'\xff\xfb\xf2', id='invalid-bitrate'),
+    pytest.param(b'\xff\xf1\x92', id='aac-adts-without-mpeg-layer'),
 ])
 def test_non_mp3_frames_rejected_before_return(transport, header):
     transport[0].append(Response(header + b'x' * 600))

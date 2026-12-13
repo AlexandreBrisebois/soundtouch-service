@@ -105,7 +105,6 @@ def test_confirmed_stop_and_audible_assertion_save_without_new_playback(rig):
     assert favorites.stations() == [saved]
     assert calls == before_calls
     assert station_drafts.status(draft_id)['can_save'] is False
-    # A lost Save response is safe to repeat without duplicating station records.
     assert station_drafts.save(draft_id, save_data(operation_id)) == saved
 
 
@@ -345,8 +344,6 @@ def test_saved_quiet_test_keeps_diagnostic_volume_and_supports_exact_stop(monkey
         assert original['listening_session'] is True
         assert submitted[0][1] is playback.run_on
         assert submitted[0][4] == 5
-        # No worker or device request runs in this fixture. Supply native evidence
-        # to exercise the real exact-session ownership transfer used by the API.
         op = playback._operations['Bedroom']
         op['expected'] = {'source': 'LOCAL_INTERNET_RADIO', 'location': 'native-location'}
         op['outcome'].update(state='playing', terminal=True, radio_mode='native')
@@ -355,7 +352,6 @@ def test_saved_quiet_test_keeps_diagnostic_volume_and_supports_exact_stop(monkey
         assert stopped.status_code == 202
         assert stopped.json['operation']['stops_operation_id'] == original['operation_id']
         assert len(submitted) == 2
-        # The previous quiet-test Stop cannot transfer or stop a replacement owner.
         assert client.post(prefix + '/stop', json={'speaker_id': 'ABC',
                                                      'operation_id': original['operation_id']}).status_code == 409
     finally:

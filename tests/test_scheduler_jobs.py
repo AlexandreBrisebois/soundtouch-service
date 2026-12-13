@@ -175,7 +175,6 @@ def test_background_worker_pool_recreated_after_shutdown(monkeypatch):
     monkeypatch.setattr(jobs, "_scheduler_thread", None)
     monkeypatch.setattr(jobs, "BACKGROUND_WORKER_POOL", None)
 
-    # Prevent real threads from starting
     class FakeThread:
         def __init__(self, *args, **kwargs):
             pass
@@ -188,21 +187,17 @@ def test_background_worker_pool_recreated_after_shutdown(monkeypatch):
 
     monkeypatch.setattr(jobs.threading, "Thread", FakeThread)
 
-    # start_daemon() should create the pool when it is None
     jobs.start_daemon()
     assert jobs.BACKGROUND_WORKER_POOL is not None
     pool_first = jobs.BACKGROUND_WORKER_POOL
 
-    # shutdown_daemon() should shut down and reset the pool to None
     jobs.shutdown_daemon(timeout=0.1)
     assert jobs.BACKGROUND_WORKER_POOL is None
 
-    # start_daemon() should recreate the pool after shutdown
     jobs.start_daemon()
     assert jobs.BACKGROUND_WORKER_POOL is not None
     assert jobs.BACKGROUND_WORKER_POOL is not pool_first
 
-    # Cleanup
     jobs.shutdown_daemon(timeout=0.1)
 
 
@@ -470,7 +465,7 @@ def test_off_only_runtime_explains_why_audio_is_not_adopted(monkeypatch):
     assert runtime['end_reason'] == 'schedule_no_owned_occurrence'
 
 
-def test_write_config_atomic_and_ebusy_fallback(tmp_path, monkeypatch):
+def test_write_config_overwrites_in_place_when_bind_mounted_file_refuses_replace(tmp_path, monkeypatch):
     import errno
     import json
     target = tmp_path / 'nested' / 'config.json'
@@ -538,7 +533,6 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
     jobs._persist_scheduled_ends()
     assert ends_file.exists()
 
-    # Simulate container restart: wipe volatile state completely.
     playback.reset()
     with jobs._end_lock:
         jobs._scheduled_ends.clear()
@@ -546,7 +540,6 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
     restored, dropped = jobs._restore_scheduled_ends(450.0)
     assert (restored, dropped) == (1, 0)
 
-    # Case 1: Speaker is still playing the exact scheduled music & volume -> turns off.
     pool = ThreadPoolExecutor(max_workers=2)
     monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', pool)
     try:
@@ -557,7 +550,6 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
     assert power_calls == ['10.0.0.5']
     assert playback.last('Room')['state'] == 'completed'
 
-    # Case 2: If speaker volume changed while Wisp was down, restored lease cancels without POWER.
     playback.reset()
     with jobs._end_lock:
         jobs._scheduled_ends.clear()
@@ -581,7 +573,7 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
         jobs._scheduled_ends.clear()
     assert jobs._restore_scheduled_ends(450.0) == (1, 0)
 
-    speaker_volume[0] = 22  # User raised volume while Wisp restarted.
+    speaker_volume[0] = 22
     pool2 = ThreadPoolExecutor(max_workers=2)
     monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', pool2)
     try:

@@ -205,7 +205,6 @@ def test_scheduled_collection_tracks_verified_children_and_rejects_unrelated_sam
 
     def select_content(ip, content, **kw):
         calls.append(('select', content['location']))
-        # Speaker starts immediately on child track 1 instead of folder:1
         state.update(status='Playing', source_type='STORED_MUSIC', content_identity={
             'source': 'STORED_MUSIC', 'sourceAccount': 'nas/0', 'location': 'track:1', 'type': 'track'})
         return True
@@ -219,7 +218,6 @@ def test_scheduled_collection_tracks_verified_children_and_rejects_unrelated_sam
     outcome = jobs.queue_on('Room', schedule)
     assert outcome is not None
     jobs._capture_end('Room', schedule, outcome, 1000.0)
-    # Advance to track:2 during fade-in, then execute fade-out while on track:2
     original_wait = playback.wait
 
     def advance_track(op, delay):
@@ -240,7 +238,6 @@ def test_scheduled_collection_tracks_verified_children_and_rejects_unrelated_sam
     assert playback.last('Room')['state'] == 'completed'
     assert state['status'] == 'Standby'
 
-    # Now start again and replace with an unrelated STORED_MUSIC item not in the bound collection
     playback.reset()
     jobs._scheduled_ends.clear()
     state.update(status='Standby', source_type='STANDBY', content_identity=None)
@@ -447,7 +444,6 @@ def test_off_preempts_in_progress_fade_up_without_increasing_volume(monkeypatch,
     monkeypatch.setattr(playback.control, 'play_preset', play_preset)
     monkeypatch.setattr(playback.control, 'power_action', power_action)
 
-    # Real background executor to test genuine thread preemption during fade-up.
     pool = ThreadPoolExecutor(max_workers=2)
     monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', pool)
     schedule = {
@@ -571,7 +567,6 @@ def test_folder_preset_schedule_allows_track_advancement_before_shutdown(lifecyc
     run_all()
     assert playback.last('Room')['state'] == 'playing'
 
-    # Speaker advances to a child track inside the scheduled folder before off_time.
     state['content_identity'] = dict(child_identity)
     end_time = jobs._scheduled_ends[outcome['operation_id']]['end']
     clock[0] = end_time

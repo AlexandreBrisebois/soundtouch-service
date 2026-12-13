@@ -17,7 +17,6 @@ def isolated_discovery(monkeypatch):
     monkeypatch.setattr(discovery, "_ambiguous_names", set())
     monkeypatch.setattr(discovery, "_ambiguous_ids", set())
     monkeypatch.setattr(discovery, "_identity_slots", threading.BoundedSemaphore(8))
-    # Any unexpected miss must remain completely offline.
     monkeypatch.setattr(discovery, "discover_systems", lambda **kwargs: [])
     monkeypatch.setattr(discovery.status, "get_device_id", lambda ip: None, raising=False)
 
@@ -200,7 +199,6 @@ def test_identity_time_budget_does_not_wait_for_every_speaker(monkeypatch):
         assert started.is_set()
         assert len(calls) == 1
         assert all(device["device_id"] == "" for device in devices)
-        # Another scan cannot start more reads while the previous read is outstanding.
         assert discovery._with_device_ids([{"name": "Another", "ip": "192.0.2.99"}]) == [
             {"name": "Another", "ip": "192.0.2.99", "device_id": ""}
         ]
@@ -208,7 +206,6 @@ def test_identity_time_budget_does_not_wait_for_every_speaker(monkeypatch):
     finally:
         release.set()
         assert finished.wait(1)
-    # A late result never changes a snapshot that has already been returned.
     assert all(device["device_id"] == "" for device in devices)
 
 
@@ -235,8 +232,7 @@ def test_listener_uses_bounded_mdns_reads_and_handles_changes():
     assert calls == [discovery._SERVICE_INFO_TIMEOUT_MS] * 3
 
 
-# Capture the real function before the autouse fixture replaces network discovery.
-_discover_systems = discovery.discover_systems
+_unpatched_discover_systems = discovery.discover_systems
 
 
 def test_mdns_scan_enriches_info_and_closes_zeroconf(monkeypatch):
@@ -253,7 +249,7 @@ def test_mdns_scan_enriches_info_and_closes_zeroconf(monkeypatch):
         listener.devices.append({"name": "Kitchen", "ip": "192.0.2.1"})
 
     monkeypatch.setattr(discovery, "ServiceBrowser", browser)
-    assert _discover_systems(timeout=0.3) == [
+    assert _unpatched_discover_systems(timeout=0.3) == [
         {"name": "Kitchen", "ip": "192.0.2.1", "device_id": "ONE"}
     ]
     assert sleeps == [0.3]
@@ -270,7 +266,7 @@ def test_mdns_scan_closes_zeroconf_when_browser_fails(monkeypatch):
 
     monkeypatch.setattr(discovery, "ServiceBrowser", failed_browser)
     with pytest.raises(OSError, match="No interface"):
-        _discover_systems()
+        _unpatched_discover_systems()
     assert zc.closed
 
 
