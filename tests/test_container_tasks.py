@@ -25,7 +25,7 @@ def test_explicit_addresses_bounded_and_deduplicated():
     assert discovery.configured_speaker_ips('') == []
 
 
-def test_explicit_mode_reads_info_without_mdns(monkeypatch):
+def test_explicit_addresses_bypass_docker_desktop_multicast_boundary(monkeypatch):
     monkeypatch.setenv('WISP_SPEAKER_IPS', '192.168.1.2,192.168.1.3')
     expected = {'name': 'Office', 'ip': '192.168.1.2', 'device_id': 'ID'}
     monkeypatch.setattr(status, 'get_device_info', lambda ip: expected if ip.endswith('.2') else None)

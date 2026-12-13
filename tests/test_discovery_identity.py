@@ -40,7 +40,7 @@ def test_duplicate_names_remain_visible_but_never_resolve_by_name(monkeypatch):
     assert discovery.resolve_device("Kitchen", "TWO") == devices[1]
 
 
-def test_repeated_announcements_do_not_create_false_ambiguity(monkeypatch):
+def test_repeated_mdns_announcements_do_not_create_false_ambiguity(monkeypatch):
     device = {"name": "Kitchen", "ip": "192.0.2.1", "device_id": "ONE"}
     populate(monkeypatch, [device, dict(device)])
 
@@ -138,7 +138,7 @@ def test_scan_error_on_missing_identity_fails_closed(monkeypatch):
     assert discovery.get_all_cached_devices()[0]["device_id"] == "TWO"
 
 
-def test_identity_enrichment_queries_each_ip_once_and_isolates_failures(monkeypatch):
+def test_one_malformed_or_offline_speaker_does_not_discard_the_others(monkeypatch):
     calls = []
 
     def info(ip):
@@ -171,7 +171,7 @@ def test_identity_enrichment_caps_number_of_reads(monkeypatch):
     assert [device["device_id"] for device in devices[3:]] == [""] * 5
 
 
-def test_identity_time_budget_does_not_wait_for_every_speaker(monkeypatch):
+def test_one_wall_clock_identity_budget_and_global_limit_cover_all_speakers(monkeypatch):
     release = threading.Event()
     finished = threading.Event()
     started = threading.Event()
@@ -209,7 +209,7 @@ def test_identity_time_budget_does_not_wait_for_every_speaker(monkeypatch):
     assert all(device["device_id"] == "" for device in devices)
 
 
-def test_listener_uses_bounded_mdns_reads_and_handles_changes():
+def test_listener_keeps_ipv4_only_from_bounded_mdns_reads_and_handles_changes():
     addresses = [socket.inet_aton("192.0.2.1"), bytes(16)]
     calls = []
 
@@ -329,3 +329,114 @@ def test_wait_for_an_existing_scan_is_bounded(monkeypatch):
     finally:
         lock.release()
     assert time.monotonic() - before < 0.5
+
+
+def test_queued_identity_reads_are_canceled_once_the_budget_is_spent(monkeypatch):
+    release = threading.Event()
+    calls = []
+    executors = []
+
+    class Executor(discovery.ThreadPoolExecutor):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            executors.append(self)
+
+    def slow_info(ip):
+        calls.append(ip)
+        release.wait(2)
+        return "LATE"
+
+    monkeypatch.setattr(discovery, "ThreadPoolExecutor", Executor)
+    monkeypatch.setattr(discovery, "_IDENTITY_LOOKUP_BUDGET_SECONDS", 0.02)
+    monkeypatch.setattr(discovery, "_IDENTITY_MAX_WORKERS", 1)
+    monkeypatch.setattr(discovery.status, "get_device_id", slow_info)
+    try:
+        discovery._with_device_ids([{"name": str(i), "ip": f"192.0.2.{i}"} for i in range(1, 9)])
+    finally:
+        release.set()
+    executors[0].shutdown(wait=True)
+    assert len(calls) == 1
+
+
+class FakeSsdpSocket:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.closed = False
+
+    def setsockopt(self, *args):
+        pass
+
+    def settimeout(self, value):
+        pass
+
+    def sendto(self, data, address):
+        pass
+
+    def recvfrom(self, size):
+        if not self.replies:
+            raise TimeoutError()
+        return self.replies.pop(0)
+
+    def close(self):
+        self.closed = True
+
+
+def test_ssdp_probe_keeps_private_responders_only(monkeypatch):
+    fake = FakeSsdpSocket([
+        (b"HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.5:8091/d.xml\r\n\r\n", ("192.168.1.99", 1900)),
+        (b"HTTP/1.1 200 OK\r\n\r\n", ("10.0.0.7", 1900)),
+        (b"HTTP/1.1 200 OK\r\nLOCATION: http://8.8.8.8/d.xml\r\n\r\n", ("192.168.1.98", 1900)),
+    ])
+    monkeypatch.setattr(discovery.socket, "socket", lambda *a: fake)
+    assert discovery.discover_ssdp_ips(timeout=1) == {"192.168.1.5", "10.0.0.7"}
+    assert fake.closed
+
+
+def test_ambiguous_names_alone_are_warned_about(monkeypatch, caplog):
+    populate(monkeypatch, [
+        {"name": "Kitchen", "ip": "192.0.2.1", "device_id": "ONE"},
+        {"name": "Kitchen", "ip": "192.0.2.2", "device_id": "TWO"},
+    ])
+    assert "Ambiguous discovery targets" in caplog.text
+
+
+def test_background_cache_keeps_refreshing_until_stopped(monkeypatch):
+    second = threading.Event()
+    seen = []
+
+    def on_refresh(devices):
+        seen.append(devices)
+        if len(seen) == 2:
+            second.set()
+
+    monkeypatch.setattr(discovery, "_cache_stop_event", threading.Event())
+    monkeypatch.setattr(discovery, "_cache_refresh_thread", None)
+    monkeypatch.setattr(discovery, "DISCOVERY_REFRESH_INTERVAL_SECONDS", 0.01)
+    discovery.start_device_cache(on_refresh=on_refresh)
+    try:
+        assert second.wait(2)
+    finally:
+        discovery.stop_device_cache()
+
+
+def test_speaker_is_skipped_not_queued_when_every_identity_slot_is_taken(monkeypatch):
+    calls = []
+    executors = []
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+
+    class Executor(discovery.ThreadPoolExecutor):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            executors.append(self)
+
+    monkeypatch.setattr(discovery, "ThreadPoolExecutor", Executor)
+    monkeypatch.setattr(discovery, "_identity_slots", slots)
+    monkeypatch.setattr(discovery, "_IDENTITY_LOOKUP_BUDGET_SECONDS", 0.02)
+    monkeypatch.setattr(discovery.status, "get_device_id", lambda ip: calls.append(ip) or "ONE")
+    try:
+        discovery._with_device_ids([{"name": "Kitchen", "ip": "192.0.2.1"}])
+    finally:
+        slots.release()
+    executors[0].shutdown(wait=True)
+    assert calls == []
