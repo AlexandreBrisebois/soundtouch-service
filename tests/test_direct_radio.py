@@ -237,7 +237,7 @@ def test_api_uses_selected_station_and_preserves_native_route(api):
     assert 'remembered volume' in response.json['warning']
 
 
-def test_api_does_not_substitute_user_edited_station(api):
+def test_api_rejects_user_edited_station_before_creating_or_canceling_any_operation(api):
     api[1]['url'] = 'https://user-edited.example/other.mp3'
     response = api[0].post('/api/A/stations/station/direct-test', json={
         'confirmed': True, 'accept_startup_volume_risk': True})
