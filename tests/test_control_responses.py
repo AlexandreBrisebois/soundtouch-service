@@ -106,7 +106,7 @@ def test_invalid_volume_never_sends(monkeypatch, volume):
     assert fake.calls == []
 
 
-def test_command_session_has_no_hidden_connect_or_status_retries():
+def test_command_session_never_retries_a_post_that_may_have_been_delivered():
     for scheme in ("http://", "https://"):
         retries = http_client.command_session.get_adapter(scheme).max_retries
         assert retries.total == 0
