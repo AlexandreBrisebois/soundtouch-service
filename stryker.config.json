@@ -1,7 +1,7 @@
 {
   "testRunner": "command",
   "commandRunner": {
-    "command": "../../.venv/bin/python -B -m pytest -x -q -p no:cacheprovider tests/test_music_ui.py tests/test_playback_ui.py tests/test_presets_ui.py tests/test_routes_surface.py tests/test_service_worker.py tests/test_stations_ui.py"
+    "command": "../../.venv/bin/python -B -m pytest -x -q -p no:cacheprovider tests/test_music_ui.py tests/test_playback_ui.py tests/test_presets_ui.py tests/test_routes_surface.py tests/test_service_worker.py tests/test_stations_ui.py tests/test_theme.py"
   },
   "coverageAnalysis": "off",
   "ignorePatterns": [

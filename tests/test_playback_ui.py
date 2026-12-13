@@ -55,7 +55,8 @@ const context = vm.createContext({
   fetch: async () => { throw new Error('Unexpected network access'); },
 });
 """
-    script = harness
+    theme = (TEMPLATE.parents[1] / 'static' / 'theme.js').read_text()
+    script = harness + f"\nvm.runInContext({json.dumps(theme)}, context);\n"
     if include_modules:
         ids = re.findall(r'id="([^"]+)"', TEMPLATE.read_text())
         script += f"\nconst templateIds = new Set({json.dumps(ids)});\n"
@@ -467,7 +468,6 @@ def test_dark_mode_tokens_and_theme_preference_persistence():
     assert 'data-theme-choice="dark"' in html
     assert 'aria-label="Light mode"' in html
     assert 'aria-label="Dark mode"' in html
-    assert "localStorage.getItem('wisp-theme')" in html
     run_ui_checks(r"""
       const store = {};
       const attrs = {};

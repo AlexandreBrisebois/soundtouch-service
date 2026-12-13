@@ -14,19 +14,7 @@
   <!-- Android PWA -->
   <link rel="manifest" href="/app-static/manifest.json">
   <meta name="theme-color" content="#F8F5F0">
-  <script>
-  (function () {
-    try {
-      var pref = localStorage.getItem('wisp-theme') || 'auto';
-      if (pref === 'light' || pref === 'dark') {
-        document.documentElement.setAttribute('data-theme', pref);
-      }
-      var isDark = pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', isDark ? '#161513' : '#F8F5F0');
-    } catch (_) {}
-  })();
-  </script>
+  <script src="/app-static/theme.js"></script>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="/app-static/icon.png">
@@ -679,63 +667,7 @@ let playbackRefreshGeneration = 0;
 let stationNames = {};
 const pendingRuns = new Set();
 
-/* ─── Theme Preference (Night Sanctuary) ─────────────────────────── */
-const THEME_STORAGE_KEY = 'wisp-theme';
-let currentThemePref = 'auto';
-
-function resolveIsDarkTheme(pref) {
-  if (pref === 'dark') return true;
-  if (pref === 'light') return false;
-  try {
-    return !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  } catch {
-    return false;
-  }
-}
-
-function applyThemePreference(pref, { persist = true } = {}) {
-  const normalized = (pref === 'light' || pref === 'dark' || pref === 'auto') ? pref : 'auto';
-  currentThemePref = normalized;
-  const effectiveTheme = resolveIsDarkTheme(normalized) ? 'dark' : 'light';
-  try {
-    const root = document.documentElement;
-    if (root) {
-      if (normalized === 'auto') root.removeAttribute?.('data-theme');
-      else root.setAttribute?.('data-theme', normalized);
-    }
-    const meta = document.querySelector?.('meta[name="theme-color"]');
-    if (meta) meta.setAttribute?.('content', effectiveTheme === 'dark' ? '#161513' : '#F8F5F0');
-    if (persist && typeof localStorage !== 'undefined' && localStorage?.setItem) {
-      localStorage.setItem(THEME_STORAGE_KEY, normalized);
-    }
-  } catch { /* ignore storage/DOM errors in restricted environments */ }
-  document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(btn => {
-    const active = btn.dataset?.themeChoice === effectiveTheme;
-    btn.classList?.toggle('active', active);
-    btn.setAttribute?.('aria-pressed', String(active));
-  });
-}
-
-function initThemePreference() {
-  let saved = 'auto';
-  try {
-    if (typeof localStorage !== 'undefined' && localStorage?.getItem) {
-      saved = localStorage.getItem(THEME_STORAGE_KEY) || 'auto';
-    }
-  } catch { saved = 'auto'; }
-  applyThemePreference(saved, { persist: false });
-  document.querySelectorAll('.theme-btn[data-theme-choice]').forEach(btn => {
-    btn.addEventListener('click', () => applyThemePreference(btn.dataset?.themeChoice || 'auto'));
-  });
-  try {
-    const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-    mq?.addEventListener?.('change', () => {
-      if (currentThemePref === 'auto') applyThemePreference('auto', { persist: false });
-    });
-  } catch { /* ignore */ }
-}
-
-initThemePreference();
+bindThemeControls();
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
