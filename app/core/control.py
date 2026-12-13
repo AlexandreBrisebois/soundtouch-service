@@ -35,9 +35,6 @@ def _post_command(
             body = read_response_body(response, deadline=deadline)
         finally:
             response.close()
-        # An empty 2xx (including 204) is accepted for compatibility with a bare
-        # HTTP acknowledgment rather than <status>/endpoint</status>. This does
-        # not prove execution; callers still need fresh state evidence.
         if not body.strip():
             return True
         root = parse_speaker_xml(body, "status")
@@ -47,8 +44,6 @@ def _post_command(
             raise ValueError("Unrecognized command acknowledgment")
         return True
     except (RequestException, ET.ParseError, ValueError) as exc:
-        # Requests exceptions and response bodies can contain URLs, accounts, or
-        # tokens. Log only the operation and failure class, never their contents.
         logger.warning("SoundTouch %s command failed (%s)", endpoint, type(exc).__name__)
         return False
 
