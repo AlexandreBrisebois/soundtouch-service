@@ -606,6 +606,7 @@ def test_native_station_off_does_not_adopt_external_takeover(device, monkeypatch
         return True
     monkeypatch.setattr(playback.control, 'select_content', select)
     op = playback.begin('Room', 'Morning', 'ABC')
+    op['outcome']['automatic_schedule'] = True
     playback.run_on(op, None, 5, fade_in_duration=0, station_id='id')
     assert op['outcome']['state'] == 'playing'
     before = list(device[2])
@@ -613,7 +614,8 @@ def test_native_station_off_does_not_adopt_external_takeover(device, monkeypatch
         device[0].update(source_type='AUX', content_identity={'source': 'AUX'})
     else:
         device[1][0] = 8
-    off = playback.begin_radio_off('Room', 'Morning', 'ABC', 'id')
+    off = playback.begin_schedule_off('Room', op['outcome']['operation_id'],
+                                      {'name': 'Morning', 'speaker_id': 'ABC'})
     assert off is not None
     playback.run_off(off, 0)
     assert device[2] == before

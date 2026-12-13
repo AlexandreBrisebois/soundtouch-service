@@ -1,4 +1,5 @@
 import threading
+from concurrent.futures import Future
 
 import pytest
 
@@ -55,6 +56,11 @@ def radio(device, monkeypatch):
             consumers.append((iterator, cleanup))
         return value
     monkeypatch.setattr(direct_radio, '_soap', soap)
+    def power(ip, **kwargs):
+        device[1].append((ip, 'power'))
+        device[0](ip).update(source='STANDBY', bose='', state='STOPPED')
+        return True
+    monkeypatch.setattr(playback.control, 'power_action', power)
     yield streams, consumers, urls
     for _, cleanup in consumers:
         cleanup()
@@ -65,6 +71,37 @@ def start(name='A', schedule='Morning', station='station', volume=5):
     op = playback.begin(name, schedule, name, allow_radio_idle=True)
     playback.run_on(op, None, volume, fade_in_duration=0, station_id=station)
     return op
+
+
+def scheduled_off(op):
+    op['outcome']['automatic_schedule'] = True
+    playback.confirm_schedule_owner(op)
+    return playback.begin_schedule_off(
+        op['speaker'], op['outcome']['operation_id'],
+        {'name': op['outcome']['schedule_name'], 'speaker_id': op['device_id']})
+
+
+def sleep_off(monkeypatch, speaker='A'):
+    fired = []
+
+    class Timer:
+        def __init__(self, interval, function, args):
+            self.start = lambda: fired.append((function, args))
+            self.cancel = lambda: None
+
+    class Pool:
+        def submit(self, callback, *args):
+            future = Future()
+            future.set_result(callback(*args))
+            return future
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs.threading, 'Timer', Timer)
+        patch.setattr(jobs, 'CONTROL_WORKER_POOL', Pool())
+        jobs.schedule_sleep_timer(speaker, 1, 0)
+        function, args = fired[0]
+        function(*args)
+    return playback.last(speaker)
 
 
 def test_scheduled_start_gate_opens_only_after_actual_and_target_zero(device, radio, monkeypatch):
@@ -126,11 +163,11 @@ def test_wrong_scheduled_off_never_touches_another_lease(device, radio, schedule
 
 
 def test_two_different_stations_speakers_survive_other_off(device, radio):
-    start('A', 'Morning A', 'station-a')
+    original = start('A', 'Morning A', 'station-a')
     start('B', 'Morning B', 'station-b')
     first, second = relay.for_device('A'), relay.for_device('B')
     assert first['url'] != second['url']
-    off = playback.begin_radio_off('A', 'Morning A', 'A', 'station-a')
+    off = scheduled_off(original)
     playback.run_off(off, 0)
     assert first['closed'].is_set() and not second['closed'].is_set()
     assert not radio[0][1].closed
@@ -162,10 +199,10 @@ def test_uncertain_zero_volume_never_opens_gate(device, radio, monkeypatch):
 
 
 def test_off_source_takeover_closes_feed_without_speaker_write(device, radio):
-    start()
+    original = start()
     before = list(device[1])
     device[0]('A').update(source='STORED_MUSIC', uri='other')
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    off = scheduled_off(original)
     playback.run_off(off, 0)
     assert device[1] == before
     assert radio[0][0].closed
@@ -444,26 +481,23 @@ def test_readiness_api_is_read_only_and_has_no_cache_or_stream_probe(device, rad
     assert not radio[0] and not device[1]
 
 
-def test_next_scheduled_radio_cycle_accepts_only_own_fresh_inactive_stop(device, radio):
+def test_next_scheduled_radio_cycle_accepts_only_own_fresh_inactive_stop(device, radio, monkeypatch):
     start()
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
-    playback.run_off(off, 0)
+    sleep_off(monkeypatch)
     assert device[0]('A')['source'] == 'INVALID_SOURCE'
     second = start(schedule='Next morning')
     assert second['outcome']['state'] == 'playing'
     assert len(radio[0]) == 2
     assert radio[0][0].closed and not radio[0][1].closed
-    second_off = playback.begin_radio_off('A', 'Next morning', 'A', 'station')
-    playback.run_off(second_off, 0)
-    assert second_off['outcome']['state'] == 'completed'
+    second_off = sleep_off(monkeypatch)
+    assert second_off['state'] == 'completed'
     assert all(stream.closed for stream in radio[0])
 
 
 @pytest.mark.parametrize('change', ['restart', 'manual', 'event', 'volume', 'transport', 'group'])
-def test_radio_idle_provenance_never_survives_override_or_ambiguous_state(device, radio, change):
+def test_radio_idle_provenance_never_survives_override_or_ambiguous_state(device, radio, monkeypatch, change):
     start()
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
-    playback.run_off(off, 0)
+    sleep_off(monkeypatch)
     before = list(device[1])
     if change == 'restart':
         playback.reset()
@@ -482,9 +516,9 @@ def test_radio_idle_provenance_never_survives_override_or_ambiguous_state(device
     assert device[1] == before
 
 
-def test_owned_idle_permission_is_consumed_by_failed_start(device, radio):
+def test_owned_idle_permission_is_consumed_by_failed_start(device, radio, monkeypatch):
     start()
-    playback.run_off(playback.begin_radio_off('A', 'Morning', 'A', 'station'), 0)
+    sleep_off(monkeypatch)
     playback.observe_external('A', {'volume': 0})  # expected own-volume echo is harmless
     device[0]('A').update(volume=4, target=4)
     assert start(schedule='Failed start')['outcome']['state'] != 'playing'
@@ -497,7 +531,7 @@ def test_owned_idle_permission_is_consumed_by_failed_start(device, radio):
 @pytest.mark.parametrize('changed', [False, True])
 def test_inflight_idle_permission_revoked_by_changed_event_even_if_source_returns(device, radio, monkeypatch, changed):
     start()
-    playback.run_off(playback.begin_radio_off('A', 'Morning', 'A', 'station'), 0)
+    sleep_off(monkeypatch)
     original = radio_upstream.open_station_stream
     def opening(url):
         upstream = original(url)
