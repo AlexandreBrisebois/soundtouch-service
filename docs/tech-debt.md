@@ -7,10 +7,10 @@ hit ÷ effort. Remove an entry when it is cleared.
 
 | Rule | Count | Entry |
 | --- | --- | --- |
-| Unrequested comments | 235 in 45 files (`code-comments` baseline) | TD-6 |
-| Skipped tests | 4 skip sites in 4 files; 1 test runs nowhere | TD-7 |
+| Unrequested comments | 111 in 23 files (`code-comments` baseline) | TD-6 |
+| Skipped tests | 1 skip site | TD-7 |
 | Flaky tests | 0 confirmed; no repeat-run hunt was made | none |
-| Dead code | 9 functions, 3 CSS classes | TD-8, TD-9 |
+| Dead code | 1 function | TD-8 |
 
 ## Ranked findings
 
@@ -24,15 +24,6 @@ hit ÷ effort. Remove an entry when it is cleared.
 - Done when: the `container-smoke` job passes, and verify passes
 - Risk: a new FFmpeg build reaches the HLS radio adapter, whose real-pipe test never runs (TD-7). The release workflow builds the same `Dockerfile`, so releases are likely blocked too (not tried).
 
-### TD-3: The mutation gate fails on unedited hotspot files
-
-- Evidence: `PATH=.venv/bin:$PATH python3 scripts/harness/mutate.py <file>` on a clean copy → surviving mutants: `app/api/routes.py` 7, `app/core/favorites.py` 6, `app/scheduler/jobs.py` 5, `app/core/status.py` 2, `app/core/playback.py` 1; all exit 1, 45–81 s each (the full pytest suite takes 5.5 s)
-- Cause: existing behavior that the direct tests do not assert, with `fail_on_survivors: true`. An agent that edits one of these files inherits failures it did not cause.
-- Fix: one file at a time, delete the code a survivor shows to be unused (see TD-8) or add an assertion at the public seam. Do not turn the gate off.
-- Owned files: the source file and its direct tests; one writer per file
-- Done when: the command above → exit 0 for that file, and verify passes
-- Risk: the gate samples 40 mutants, so an edit can change which ones run and reveal more.
-
 ### TD-5: The most-edited file holds about 2,000 lines of inline script
 
 - Evidence: regex count of `<script>` blocks in `app/templates/index.html` → 6 blocks, 1,972 lines, 86,102 bytes (file: 130,397 bytes); `git log --since='60 days ago' --name-only` → 13 commits, the most of any file
@@ -44,41 +35,32 @@ hit ÷ effort. Remove an entry when it is cleared.
 
 ## Zero-tolerance entries
 
-### TD-6: 235 unrequested comments
+### TD-6: 111 unrequested comments remain
 
-- Evidence: `python3 scripts/harness/ratchet.py` with `.agents/ratchets/code-comments.json` → 235 in 45 files
-- Cause: written before the rule.
-- Fix: delete, one owned file or folder at a time; rename where a comment carried intent.
-- Owned files: those listed in the baseline
+- Evidence: `python3 scripts/harness/ratchet.py` with `.agents/ratchets/code-comments.json` → 111 in 23 files (was 235 in 45)
+- Blocked by surviving mutants (measured at `2446b10`; editing the file fails the gate): `app/main.py` 8, `app/core/relay_playback.py` 12, `control.py` 8, `api/favorites.py` 7, `discovery.py` 6, `http_client.py` 5, `music_libraries.py` 5, `collections.py` 4, `radio_relay.py` 4, `station_drafts.py` 4, `library.py` 3, `radio_stream.py` 3, `radio_upstream.py` 3, `direct_radio.py` 2, `speaker_cache.py` 2
+- Blocked by no JavaScript mutation tool: `app/static/{music,presets,stations,sw}.js`, 12 comments
+- Blocked otherwise: `app/core/radio_hls.py` 1 (the `py-except-pass` ratchet counts the handler without it; needs a code change), `tests/test_radio_hls.py` 1 (inside the test TD-7 holds)
+- Not checked: `.github/scripts/docker_release.py` 1, `scripts/container_dev.py` 3
+- Not counted by the ratchet at all: comments in `app/templates/index.html`, CSS, YAML, and trailing JavaScript comments
+- Fix: kill a file's survivors, then delete its comments; move any quirk into a test name
 - Done when: the baseline is empty after `ratchet.py --tighten`, and verify passes
-- Risk: a comment may record a speaker quirk; move that into a test name. Editing a TD-3 file triggers its mutation failures.
 
-### TD-7: 4 conditional skips, one test that never runs
+### TD-7: one conditional skip remains
 
-- Evidence: `git grep -nE "pytest\.(skip|mark\.skip)" -- tests` → `test_playback_ui.py`, `test_presets_ui.py`, `test_stations_ui.py` (no Node), `test_radio_hls.py:166` (not Linux, or no FFmpeg); CI run of 2026-11-30 → `1037 passed, 1 skipped`, the same count as on macOS
-- Cause: tests depend on tools that no gate guarantees. By the matching counts (inferred, not read from a test report), the FFmpeg test runs neither in CI nor on macOS.
-- Fix: install FFmpeg in the `pytest` CI job, set up Node there explicitly, and remove the skips so a missing tool fails; run the FFmpeg test where Linux is available, or delete it.
-- Owned files: the four test files, `.github/workflows/tests.yml`
+- Evidence: `tests/test_radio_hls.py` skips its real-pipe FFmpeg test off Linux or without FFmpeg; macOS → `1 skipped`
+- Status: the three Node skips are now failures, and the `pytest` CI job installs Node 22 and FFmpeg. The unchanged test passed in an Ubuntu 24.04 arm64 container with FFmpeg 6.1.1. CI itself has not run.
+- Cause: macOS rejects the child's `RLIMIT_AS`, so the real transcoder cannot start there.
+- Fix (awaiting the owner): remove the skip, and on macOS only, start the child with a shim that ignores `RLIMIT_AS`. Trialled in a throwaway clone: the file passed with 0 skipped.
 - Done when: the `skipped-tests` baseline is empty and CI reports 0 skipped
-- Risk: macOS runs need another way to run the Linux-only test. Deleting it leaves real-pipe transcoding and session cancel isolation uncovered.
 
-### TD-8: Off and schedule tests exercise functions the app never calls
+### TD-8: three off tests still exercise a function the app never calls
 
-- Evidence: `git grep -nw <name> -- app` → only the definition for `begin_radio_off`, `begin_nonradio_schedule_off` (`app/core/playback.py:383,420`), `auto_on_job`, `auto_off_job` (`app/scheduler/jobs.py:620,631`); `git grep -c begin_radio_off -- tests` → 21 matches in 5 files. The app calls `begin_schedule_off` (`jobs.py:701`).
-- Cause: replaced entry points were kept, and their tests still pass against them.
-- Fix: move each test to the path the app uses, then delete the four functions. Treat a test that then fails as a possible real defect and report it.
-- Owned files: `app/core/playback.py`, `app/scheduler/jobs.py`, `tests/test_playback_operations.py`, `tests/test_radio_recovery.py`, `tests/test_radio_relay.py`, `tests/test_scheduled_relay_shutdown.py`, `tests/test_volume_convergence.py`, `tests/test_scheduler_jobs.py`, `tests/test_routes_validation.py`
-- Done when: `git grep -nwE "begin_radio_off|begin_nonradio_schedule_off|auto_on_job|auto_off_job"` → 0, and verify passes
-- Risk: high value and high care. The guard at `tests/test_routes_validation.py:328` patches `auto_on_job`, so it cannot fail today.
-
-### TD-9: Other unused code
-
-- Evidence: `git grep -nw <name> -- app` → only the definition for `add_zone_slave`, `remove_zone_slave` (`app/core/zones.py:55,68`), `_normalize_status` (`jobs.py:205`), `supports_exact_url` (`radio_hls.py:356`), `parse_now_playing_xml` (`status.py:117`); classes `divider`, `form-label-optional`, `room-control-label` appear only in `app/static/styles.css`
-- Cause: leftovers.
-- Fix: delete them. `supports_exact_url` and `parse_now_playing_xml` have tests: repoint the parser tests at the function the app uses, and state any behavior left uncovered.
-- Owned files: the five source files, `tests/test_radio_hls.py`, `tests/test_status_parsing.py`
-- Done when: the same searches → 0, and verify passes
-- Risk: low to medium. `zones.py` has no direct test, so editing it fails the mutation gate until one is added.
+- Evidence: `git grep -nw begin_radio_off -- app` → only the definition in `app/core/playback.py`; 3 call sites in `tests/test_radio_relay.py`
+- Status: `begin_nonradio_schedule_off`, `auto_on_job` and `auto_off_job` are deleted and their tests moved.
+- Cause: on the live path a scheduled OFF sends POWER after Stop, and does not compare the station. These tests expect no power toggle, and no OFF for a different station.
+- Fix (awaiting the owner): decide both behaviors, update the tests, delete the function
+- Done when: `git grep -nwE "begin_radio_off|begin_nonradio_schedule_off|auto_on_job|auto_off_job" -- app tests` → 0, and verify passes
 
 ## Not measured
 
@@ -86,4 +68,5 @@ hit ÷ effort. Remove an entry when it is cleared.
 - Flakes: the suite was not run repeatedly. Scheduled CI runs failed on 2026-11-09 and 11-16; their logs were not read.
 - Output noise and startup context: a passing pytest run prints about 2 KB; other checks were not sized.
 - Dead code: only Python functions and classes in `app/`, named JS functions, CSS classes and some files were searched. No unused-code tool was run.
-- `app/core/zones.py` has no direct test (lead).
+- Surviving mutants in `app/api/collections.py`, `music_libraries.py` and `station_drafts.py` (measured at `2446b10`); they hold no counted comments.
+- The gate samples 40 mutants per file, so most mutants in large files have never run.
