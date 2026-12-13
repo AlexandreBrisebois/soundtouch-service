@@ -337,6 +337,7 @@ class ICIStream:
                     self.process.wait(timeout=1)
                 self.process_reaped = True
             except Exception:
+                # Retain capacity until a later close confirms process death.
                 pass
             self.worker.join(timeout=2)
             for pipe in (self.process.stdin, self.process.stdout):
