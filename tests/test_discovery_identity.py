@@ -349,7 +349,11 @@ def test_queued_identity_reads_are_canceled_once_the_budget_is_spent(monkeypatch
         return "LATE"
 
     monkeypatch.setattr(discovery, "ThreadPoolExecutor", Executor)
-    monkeypatch.setattr(discovery, "_IDENTITY_LOOKUP_BUDGET_SECONDS", 0.02)
+    def budget_spent_after_first_read(futures, timeout):
+        assert started.wait(5)
+        return set(), set(futures)
+
+    monkeypatch.setattr(discovery, "wait", budget_spent_after_first_read)
     monkeypatch.setattr(discovery, "_IDENTITY_MAX_WORKERS", 1)
     monkeypatch.setattr(discovery.status, "get_device_id", slow_info)
     try:
