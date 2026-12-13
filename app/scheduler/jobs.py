@@ -639,8 +639,9 @@ def _execute_scheduled_off(speaker_name: str, schedule: Schedule, operation_id: 
                            fade_duration: float) -> None:
     with _end_lock:
         late = _scheduled_ends.get(operation_id, {}).get('late_seconds', 0.0)
-    op, end_reason = routine_off.begin(speaker_name, operation_id, schedule,
-                                       late > scheduled_off.MISSED_END_SECONDS)
+    own_only = (late > scheduled_off.MISSED_END_SECONDS
+                or scheduled_off.routine_removed(speaker_name, schedule, current_config))
+    op, end_reason = routine_off.begin(speaker_name, operation_id, schedule, own_only)
     if op is None:
         end_state = {'shutdown_ownership_unconfirmed': 'unknown',
                      'other_routine_starting': 'pending'}.get(end_reason, 'skipped')

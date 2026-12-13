@@ -98,6 +98,6 @@ Unchanged: radio routines act only while their own session owns the speaker; POW
 Implementation judgements, not owner decisions:
 
 - Another routine's automatic occurrence that currently owns the speaker is left alone. "Currently" is checked with a fresh read, so an ON-only routine whose audio was replaced hours ago does not block a later OFF.
-- A paused routine does nothing at OFF, including a captured end. A deleted or renamed routine keeps its captured end.
+- A paused routine does nothing at OFF, including a captured end. A deleted or renamed routine keeps its captured end, but that end acts only on audio its own occurrence still owns. A non-radio routine's current OFF time applies even when an earlier end already ran that day.
 - A non-radio end more than 60 seconds late is skipped unless its own occurrence still owns the speaker, matching the restart tolerance.
 - One speaker has at most one shutdown in progress, so two routines ending together cannot toggle POWER twice.

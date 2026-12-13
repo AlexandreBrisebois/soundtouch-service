@@ -822,6 +822,10 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
     with _lock:
         mutex = _write_locks.setdefault(key, threading.RLock())
     with mutex:
+        if (op['outcome'].get('adopts_current_audio')
+                and quarantine.holds(op['outcome'].get('stops_operation_id'))):
+            finish(op, 'unknown', 'shutdown_ownership_unconfirmed')
+            return False
         if op['verified'] and op['changed'].is_set():
             op['changed'].clear()
             if not _guard(op):

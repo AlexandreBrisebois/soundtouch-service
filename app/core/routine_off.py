@@ -10,9 +10,11 @@ SHUTDOWN_SETTLE_SECONDS = 60.0
 
 def _speaker_operation(speaker: str) -> playback.Operation | None:
     with playback._lock:
-        op = (playback._device_owners.get(playback._bindings.get(speaker, ''))
-              or playback._operations.get(speaker))
-        return op if op is not None and playback.current(op) else None
+        for op in (playback._operations.get(speaker),
+                   playback._device_owners.get(playback._bindings.get(speaker, ''))):
+            if op is not None and playback.current(op):
+                return op
+        return None
 
 
 def _audio_replaced(op: playback.Operation) -> bool:
@@ -90,9 +92,9 @@ def _take_over(speaker: str, operation_id: str | None,
 
 
 def begin(speaker: str, operation_id: str | None, schedule: Mapping[str, Any],
-          overdue: bool) -> tuple[playback.Operation | None, str]:
-    """Radio and overdue ends act only on their own occurrence; others take over."""
-    if operation_id is not None and (schedule.get('station_id') or overdue):
+          own_only: bool) -> tuple[playback.Operation | None, str]:
+    """Radio, overdue and removed-routine ends act only on their own occurrence."""
+    if operation_id is not None and (schedule.get('station_id') or own_only):
         op = playback.begin_schedule_off(speaker, operation_id, schedule)
         if op is not None:
             return op, 'end_queued'

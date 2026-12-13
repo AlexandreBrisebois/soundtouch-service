@@ -215,6 +215,7 @@ def test_scheduled_collection_off_applies_to_collection_tracks_and_replacement_a
         'days': ['monday'], 'on_time': '07:00', 'off_time': '07:05',
         'volume': 3, 'fade_in_duration': 3.0, 'fade_out_duration': 3.0, 'paused': False,
     }
+    monkeypatch.setattr(jobs, 'current_config', {'Room': [schedule]})
     outcome = jobs.queue_on('Room', schedule)
     assert outcome is not None
     jobs._capture_end('Room', schedule, outcome, 1000.0)

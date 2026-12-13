@@ -518,6 +518,7 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
         'name': 'Morning', 'days': ['monday'], 'on_time': '07:00', 'off_time': '07:30',
         'preset': 1, 'source': None, 'volume': 8, 'fade_in_duration': 0.0, 'fade_out_duration': 0.0, 'paused': False,
     }
+    monkeypatch.setattr(jobs, 'current_config', {'Room': [schedule]})
     op = playback.begin('Room', 'Morning', 'DEV1')
     op['outcome']['automatic_schedule'] = True
     op['device_id'] = 'DEV1'

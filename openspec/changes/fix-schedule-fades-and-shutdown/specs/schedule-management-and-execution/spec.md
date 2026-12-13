@@ -25,7 +25,7 @@ Wisp SHALL evaluate ON events against server-local wall minutes on selected week
 
 #### Scenario: Worker cannot accept the end action
 - **WHEN** a still-owned end is due but its worker reservation is rejected before execution
-- **THEN** Wisp exposes pending end dispatch and retries reservation while that owner remains valid
+- **THEN** Wisp exposes pending end dispatch and retries reservation while the end stays pending; a radio end also needs its owner to remain valid
 - **AND** it does not mark the end completed or replay an uncertain speaker command
 
 ### Requirement: Expose runtime timing separately from saved configuration
@@ -58,9 +58,12 @@ An automatic occurrence SHALL capture its speaker, source, schedule revision, st
 #### Scenario: Schedule is edited or paused during playback
 - **WHEN** the accepted occurrence's definition is edited, renamed or deleted
 - **THEN** the captured end remains attached to that occurrence, subject to the playback OFF rules
-- **AND** edits affect later occurrences and cannot create a second end for the same routine and day or extend current audio silently
+- **AND** edits do not move the captured end or extend current audio silently
+- **AND** a non-radio routine's current OFF time still applies when it comes, including later the same day
 - **WHEN** a non-radio routine is paused before its captured end is due
 - **THEN** that end does nothing
+- **WHEN** a non-radio routine is deleted or renamed before its captured end is due
+- **THEN** that end acts only on audio its own occurrence still owns
 
 #### Scenario: Existing routine has only one time
 - **WHEN** a supported loaded routine has ON but no OFF

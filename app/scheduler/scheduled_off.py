@@ -51,9 +51,19 @@ def routine_off_due(speaker: str, schedule: Schedule, now: float, minute: str,
     days = schedule.get('days')
     if days and started.strftime('%A').lower() not in days:
         return False
-    return not any(entry['speaker'] == speaker and entry['schedule']['name'] == schedule['name']
-                   and datetime.fromtimestamp(entry['end']).date() == today.date()
-                   for entry in ends)
+    due = today.strftime('%Y-%m-%d ') + minute
+    for entry in ends:
+        if entry['speaker'] != speaker or entry['schedule']['name'] != schedule['name']:
+            continue
+        ends_at = datetime.fromtimestamp(entry['end']).strftime('%Y-%m-%d %H:%M')
+        if entry.get('state') in {'pending', 'dispatching'} or ends_at == due:
+            return False
+    return True
+
+
+def routine_removed(speaker: str, schedule: Schedule,
+                    config: Mapping[str, list[Schedule]]) -> bool:
+    return all(item['name'] != schedule['name'] for item in config.get(speaker, []))
 
 
 def end_refusal(speaker: str, schedule: Schedule, owned: bool, late: float,
@@ -66,4 +76,6 @@ def end_refusal(speaker: str, schedule: Schedule, owned: bool, late: float,
         return 'schedule_paused'
     if late > MISSED_END_SECONDS and not owned:
         return 'end_missed'
+    if not owned and routine_removed(speaker, schedule, config):
+        return 'routine_removed'
     return None

@@ -218,13 +218,13 @@ def test_routine_paused_during_playback_does_not_turn_off(monkeypatch, speaker):
     assert POWER not in speaker.calls
 
 
-def test_edited_off_time_does_not_create_a_second_end(monkeypatch, speaker):
+def test_off_time_edited_during_playback_keeps_the_captured_end_and_applies_the_new_one(monkeypatch, speaker):
     settings = routine()
     scheduler(monkeypatch, [settings], [
         ('06:14', None), ('06:15', None), ('07:00', lambda: settings.update(off_time='08:00')),
         ('07:30', None), ('08:00', speaker.listen)])
-    assert speaker.calls.count(POWER) == 1
-    assert speaker.status == 'Playing'
+    assert speaker.calls.count(POWER) == 2
+    assert speaker.status == 'Standby'
 
 
 @pytest.mark.parametrize('takeover,reason', [
@@ -614,3 +614,74 @@ def test_off_takes_over_manual_relay_radio(device, radio):
     playback.run_off(off, 0)
     assert device[1][-2:] == [('A', 'Stop'), ('A', 'power')]
     assert playback.last('A')['reason'] == 'speaker_reported_standby'
+
+
+def test_quarantine_raised_while_off_waits_for_the_fade_up_stops_every_write(monkeypatch, speaker):
+    speaker.listen(MANUAL)
+    starting = playback.begin('Room', 'Morning', 'ABC')
+    starting['pending_volume'] = 3
+    starting['volume_done'].clear()
+    monkeypatch.setattr(starting['volume_done'], 'wait',
+                        lambda timeout: quarantine.mark('morning-run'))
+    off, _ = routine_off.begin('Room', 'morning-run', routine(), False)
+    playback.run_off(off, 0)
+    assert speaker.calls == []
+    assert playback.last('Room')['reason'] == 'shutdown_ownership_unconfirmed'
+
+
+def test_a_queued_routine_is_seen_past_a_stale_device_owner(speaker):
+    earlier = playback.begin('Room', 'Earlier', 'ABC')
+    assert playback._resolve(earlier) is not None
+    playback.cancel('Room')
+    queued = playback.begin('Room', 'Breakfast', 'ABC')
+    queued['outcome']['automatic_schedule'] = True
+    assert routine_off.begin('Room', None, routine(), False) == (None, 'other_routine_starting')
+    assert playback.current(queued)
+
+
+def test_off_time_moved_later_the_same_day_is_due_again():
+    monday_0730 = real_time.mktime((2026, 10, 19, 7, 30, 0, 0, 0, -1))
+    monday_2100 = real_time.mktime((2026, 10, 19, 21, 0, 0, 0, 0, -1))
+    moved = routine(on=None, off_time='21:00', days=['monday'])
+    ran = {'speaker': 'Room', 'schedule': moved, 'end': monday_0730, 'state': 'completed'}
+
+    def due(entry):
+        return scheduled_off.routine_off_due('Room', moved, monday_2100, '21:00', [entry])
+
+    assert due(ran)
+    assert not due({**ran, 'state': 'pending'})
+    assert not due({**ran, 'end': monday_2100})
+
+
+@pytest.mark.parametrize('change,powered', [
+    (lambda routines: routines.clear(), 0),
+    (lambda routines: routines[0].update(name='Renamed', paused=True), 0),
+    (lambda routines: routines[0].update(name='Renamed'), 1),
+])
+def test_removed_routine_does_not_turn_off_music_the_owner_started(monkeypatch, speaker, change, powered):
+    routines = [routine()]
+
+    def meanwhile():
+        change(routines)
+        speaker.listen(MANUAL)
+
+    scheduler(monkeypatch, routines, [
+        ('06:14', None), ('06:15', None), ('07:00', meanwhile), ('07:30', None)])
+    assert speaker.calls.count(POWER) == powered
+
+
+def test_removed_routine_still_ends_its_own_untouched_audio(monkeypatch, speaker):
+    routines = [routine()]
+    scheduler(monkeypatch, routines, [
+        ('06:14', None), ('06:15', None), ('07:00', routines.clear), ('07:30', None)])
+    assert_powered_off_once(speaker)
+
+
+def test_off_leaves_another_routines_relay_radio_alone(device, radio):
+    other = start(schedule='Station routine')
+    other['outcome']['automatic_schedule'] = True
+    playback.confirm_schedule_owner(other)
+    calls = list(device[1])
+    assert routine_off.begin('A', None, routine(speaker_id='A'), False) == (
+        None, 'other_routine_owns_speaker')
+    assert device[1] == calls and playback.current(other)
