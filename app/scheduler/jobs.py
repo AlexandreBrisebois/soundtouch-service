@@ -35,7 +35,6 @@ CONTROL_WORKER_POOL: ThreadPoolExecutor | None = None
 
 SpeakerSchedules = dict[str, list[Schedule]]
 
-# In-memory config accessed by scheduler and API GETs
 current_config: SpeakerSchedules = {}
 logger = logging.getLogger(__name__)
 _stop_event = threading.Event()
@@ -77,7 +76,6 @@ def _occurrence_end(start: float, schedule: Schedule) -> float | None:
         day += timedelta(days=1)
     hour, minute = map(int, off_time.split(':'))
     candidate = day.replace(hour=hour, minute=minute)
-    # A DST gap can span multiple minutes. Bound the search to one local day.
     for _ in range(24 * 60):
         instants = [stamp for stamp in _local_instants(candidate, candidate.strftime('%H:%M')) if stamp > start]
         if instants:
@@ -201,11 +199,6 @@ def _capture_end(speaker: str, schedule: Schedule, outcome: dict[str, Any] | Non
 def _log_with_fields(level: int, message: str, **fields: Any) -> None:
     logger.log(level, message, extra={"event_fields": fields})
 
-
-def _normalize_status(value: Any) -> str:
-    if isinstance(value, str) and value:
-        return value
-    return "OFFLINE"
 
 def get_default_config() -> SpeakerSchedules:
     return {
@@ -426,7 +419,6 @@ def _extract_schedules(raw_data: Any) -> SpeakerSchedules | None:
         return sanitize_config(raw_data)
 
     if "schedules" not in raw_data:
-        # Legacy format where the root object is the schedules map.
         return sanitize_config(raw_data)
 
     file_version = raw_data.get("version")
@@ -483,7 +475,6 @@ def load_config() -> SpeakerSchedules | None:
             if config is None:
                 return None
 
-            # Auto-migrate legacy config format to versioned document.
             if isinstance(raw_data, dict) and "schedules" not in raw_data:
                 _write_config(config)
                 logger.info("Migrated legacy config to schema version %s.", CONFIG_SCHEMA_VERSION)
@@ -510,7 +501,6 @@ def config_io_worker() -> None:
             if mutation is None:
                 break
             
-            # Action: 'add_update', 'delete'
             action = mutation["action"]
             speaker = mutation["speaker"]
             schedule_name = mutation["schedule_name"]
@@ -518,7 +508,6 @@ def config_io_worker() -> None:
             data = mutation.get("data")
             
             with _config_lock:
-                # Read latest from disk
                 config = load_config()
                 if config is None:
                     _log_with_fields(logging.WARNING, "Skipping config mutation: config could not be loaded.")
@@ -563,7 +552,6 @@ def config_io_worker() -> None:
                             schedule=schedule_name,
                         )
                         continue
-                    # A queued edit created before an explicit source mutation cannot clear its pause.
                     prior = next((item for item in schedules if item['name'] == (previous_name or schedule_name)), None)
                     if mutation.get('expected_origin_revision') and (prior is None or schedule_revision(prior) != mutation['expected_origin_revision']):
                         _log_with_fields(logging.WARNING, 'Collection edit rejected: original changed or moved.',
@@ -574,7 +562,6 @@ def config_io_worker() -> None:
                         data['review_reason'], data['paused'] = prior['review_reason'], True
                         if prior.get('review_token'):
                             data['review_token'] = prior['review_token']
-                    # Remove existing with same name if it exists, then append
                     names_to_replace = {schedule_name}
                     if previous_name:
                         names_to_replace.add(previous_name)
@@ -589,16 +576,6 @@ def config_io_worker() -> None:
                     else:
                         config[speaker] = schedules
 
-                # -----------------------------------------------------------------
-                # IMPORTANT DOCKER CAVEAT:
-                # We must NOT use `os.replace` if config.json is bind-mounted
-                # natively as a single file (e.g. `- ./config.json:/workspace/config.json`).
-                # `os.replace` changes the inode, which breaks the Docker volume
-                # link to the host system.
-                #
-                # To maintain the data link to the Synology Host, we write directly to the
-                # opened file object, which truncates and overwrites the existing inode inline.
-                # -----------------------------------------------------------------
                 _write_config(config)
 
                 _log_with_fields(
@@ -609,30 +586,12 @@ def config_io_worker() -> None:
                     schedule=schedule_name,
                 )
 
-                # Update in-memory config
                 global current_config
                 current_config = config
         except Exception as e:
             logger.exception("Error processing config mutation: %s", e)
         finally:
             config_queue.task_done()
-
-def auto_on_job(speaker_name: str, preset: int | None, volume: int,
-                source: str | None = None,
-                fade_in_duration: float = DEFAULT_FADE_IN_DURATION_SECONDS,
-                force: bool = False) -> None:
-    op = playback.begin(speaker_name)
-    playback.run_on(op, _coerce_int(preset, DEFAULT_PRESET, 1, 6),
-                    _coerce_int(volume, DEFAULT_VOLUME, 0, 100), source,
-                    _coerce_non_negative_float(fade_in_duration, DEFAULT_FADE_IN_DURATION_SECONDS),
-                    force)
-
-
-def auto_off_job(speaker_name: str,
-                 fade_out_duration: float = DEFAULT_FADE_OUT_DURATION_SECONDS) -> None:
-    op = playback.begin(speaker_name, preserve_radio=True)
-    playback.run_off(op, fade_out_duration)
-
 
 def _execute_operation(func: Any, op: playback.Operation, *args: Any) -> None:
     try:
@@ -761,7 +720,6 @@ def _reconcile_ends(now: float) -> None:
             speaker, schedule = end['speaker'], end['schedule']
             if not playback.schedule_owner(speaker, operation_id):
                 latest = playback.last(speaker)
-                # A starting operation may still acquire its lease; do not adopt another.
                 if latest and latest.get('operation_id') == operation_id and not latest.get('terminal'):
                     continue
                 end.update(state='skipped', reason='schedule_no_longer_owner')
@@ -777,7 +735,6 @@ def _reconcile_ends(now: float) -> None:
             late = max(0.0, now - end['end'])
             duration = max(0.0, schedule['fade_out_duration'] - late)
             end['late_seconds'] = late
-            # Mark before submit: a worker may complete before submit returns.
             end.update(state='dispatching', reason='end_queued')
             changed = True
             _log_with_fields(
@@ -823,8 +780,6 @@ def _server_timezone() -> str:
 
 
 def get_schedule_runtime(speaker_name: str) -> list[dict[str, Any]]:
-    # Use the same server-local TZ as the existing scheduler. mktime with tm_isdst=-1
-    # determines the actual UTC offset; reject normalized spring-forward gap times.
     now = time.time()
     result = []
     for schedule in get_current_config().get(speaker_name, []):
@@ -1018,7 +973,6 @@ def run_scheduler_loop() -> None:
     for speaker, schedules in current_config.items():
         if isinstance(schedules, list):
             logger.info("Loaded %s schedule(s) for '%s': %s", len(schedules), speaker, [s.get('name') for s in schedules])
-    # Do not replay a partially observed startup minute.
     initial = time.localtime()
     last_processed_minute = (time.strftime('%Y-%m-%d', initial), time.strftime('%H:%M', initial))
     processed_day = None
@@ -1040,7 +994,6 @@ def run_scheduler_loop() -> None:
             if wall_minute != last_processed_minute:
                 last_processed_minute = wall_minute
 
-                # Fast in-memory check instead of disk read
                 config = current_config
                 for speaker_name, schedules in config.items():
                     if not isinstance(schedules, list):
@@ -1170,7 +1123,6 @@ def _source_schedule_matches(config: SpeakerSchedules, speaker_id: str,
                             raise ValueError('Favorite content identity unavailable.')
                         affected = content.get('sourceAccount') == source_account
                     except (ValueError, KeyError, TypeError):
-                        # An unresolved binding cannot suppress other known impacts.
                         affected, unknown = True, True
                 elif item.get('station_id') or item.get('source') == 'AUX':
                     affected = False

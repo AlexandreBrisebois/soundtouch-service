@@ -1040,15 +1040,7 @@ input[type="range"]:focus-visible {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ─── Helpers & Spacers ──────────────────────────────────────── */
-.divider { height: 1px; background: var(--border); margin: 4px 0 12px; }
 .spacer-24 { height: 16px; }
-.form-label-optional {
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--text-muted);
-  font-size: 11px;
-}
 
 /* ─── Supporting Settings (<details>) ────────────────────────── */
 .support-settings {
@@ -1424,11 +1416,6 @@ input[type="range"]:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.room-control-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-muted);
 }
 .sleep-pills, .audio-mode-pills {
   display: flex;

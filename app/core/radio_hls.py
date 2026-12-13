@@ -95,7 +95,6 @@ def parse_playlist(data: bytes) -> Playlist:
                     raise ValueError
                 pending = True
             elif line.startswith('#'):
-                # Keys/maps/discontinuity/byterange/endlist etc. need another adapter.
                 raise ValueError
             else:
                 if not pending or len(urls) >= 2048:
@@ -262,13 +261,11 @@ class ICIStream:
                     self._write(segment)
                     next_sequence = seq + 1
                 previous = playlist
-                # No retry after errors; only poll a successful advancing playlist.
                 if self.closed.wait(playlist.duration / 2):
                     return
         except Exception:
             if not self.closed.is_set():
                 self.error = UpstreamError('hls_stream_failed')
-            # Reader will see EOF/error. It owns close/reap and slot release.
             if self.process.stdin is not None:
                 try:
                     self.process.stdin.close()
@@ -319,7 +316,6 @@ class ICIStream:
 
     def close(self):
         self.closed.set()
-        # Repeated calls may retry an unconfirmed reap; closed never means reaped.
         with self.cleanup_lock:
             try:
                 self.fetcher.close()
@@ -353,10 +349,6 @@ class ICIStream:
             self._release_slot()
 
 
-def supports_exact_url(saved_url: str) -> bool:
-    return saved_url == SAVED_URL and available()
-
-
 def open_ici_stream(saved_url: str) -> ICIStream:
     if saved_url != SAVED_URL:
         raise UpstreamError('hls_station_unsupported')
@@ -371,7 +363,8 @@ def open_ici_stream(saved_url: str) -> ICIStream:
         process = subprocess.Popen([sys.executable, '-m', 'app.core.radio_transcoder'],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             start_new_session=True, bufsize=0)
-        assert process.stdin is not None and process.stdout is not None
+        assert process.stdin is not None
+        assert process.stdout is not None
         os.set_blocking(process.stdin.fileno(), False)
         os.set_blocking(process.stdout.fileno(), False)
         stream = ICIStream(fetcher, process)
@@ -382,7 +375,7 @@ def open_ici_stream(saved_url: str) -> ICIStream:
                 if not chunk:
                     raise UpstreamError('hls_transcoder_ended')
                 prefix += chunk
-            if (len(prefix) < 4 or prefix[0] != 0xff or prefix[1] & 0xe0 != 0xe0
+            if (prefix[0] != 0xff or prefix[1] & 0xe0 != 0xe0
                     or prefix[1] & 6 != 2 or prefix[1] & 0x18 == 0x08
                     or prefix[2] & 0x0c == 0x0c or prefix[2] & 0xf0 in (0, 0xf0)):
                 raise UpstreamError('hls_invalid_mp3_output')

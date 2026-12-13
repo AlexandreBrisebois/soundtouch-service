@@ -224,3 +224,7 @@ favorites.json
 /.wisp-backups/
 .wisp-run/identity
 .wisp-run/pid
+
+# JavaScript mutation testing
+node_modules/
+.stryker-tmp/

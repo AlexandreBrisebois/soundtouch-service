@@ -40,11 +40,12 @@ def device(monkeypatch):
     return state, volume, calls
 
 
-def test_quiet_before_selection_and_verified_nas_fade(device):
+def test_preset_start_is_quiet_first_and_sends_no_power_toggle(device):
     op = playback.begin('Room', 'Morning')
     playback.run_on(op, preset=1, volume=3, fade_in_duration=0)
     assert device[2][0] == ('volume', 0)
     assert ('preset', 1) in device[2]
+    assert ('power', 1) not in device[2]
     assert device[2][-1] == ('volume', 3)
     assert playback.last('Room')['state'] == 'playing'
     assert playback.last('Room')['audible_confirmed'] is False
@@ -110,7 +111,21 @@ def test_polite_active_skips(device):
     assert playback.last('Room')['state'] == 'skipped'
 
 
-def test_selection_failure_no_fade_or_retry(device, monkeypatch):
+def test_aux_start_selects_the_input_key_without_a_power_toggle(device, monkeypatch):
+    keys = []
+    def send_key(_, key, **kw):
+        keys.append(key)
+        device[0].update(status='Playing', source_type='AUX', content_identity={'source': 'AUX'})
+        return True
+    monkeypatch.setattr(playback.control, 'send_key', send_key)
+    op = playback.begin('Room', 'Morning')
+    playback.run_on(op, preset=None, volume=3, source='AUX', fade_in_duration=0)
+    assert keys == ['AUX_INPUT']
+    assert device[2] == [('volume', 0), ('volume', 3)]
+    assert playback.last('Room')['state'] == 'playing'
+
+
+def test_selection_failure_no_fade_retry_or_volume_restore(device, monkeypatch):
     select = Mock(return_value=False)
     monkeypatch.setattr(playback.control, 'play_preset', select)
     op = playback.begin('Room', 'Morning')
@@ -606,6 +621,7 @@ def test_native_station_off_does_not_adopt_external_takeover(device, monkeypatch
         return True
     monkeypatch.setattr(playback.control, 'select_content', select)
     op = playback.begin('Room', 'Morning', 'ABC')
+    op['outcome']['automatic_schedule'] = True
     playback.run_on(op, None, 5, fade_in_duration=0, station_id='id')
     assert op['outcome']['state'] == 'playing'
     before = list(device[2])
@@ -613,7 +629,8 @@ def test_native_station_off_does_not_adopt_external_takeover(device, monkeypatch
         device[0].update(source_type='AUX', content_identity={'source': 'AUX'})
     else:
         device[1][0] = 8
-    off = playback.begin_radio_off('Room', 'Morning', 'ABC', 'id')
+    off = playback.begin_schedule_off('Room', op['outcome']['operation_id'],
+                                      {'name': 'Morning', 'speaker_id': 'ABC'})
     assert off is not None
     playback.run_off(off, 0)
     assert device[2] == before
@@ -630,7 +647,6 @@ def test_older_nonradio_schedule_off_cannot_steal_native_radio_operation(device,
     assert result['state'] == 'skipped'
     assert playback.current(op)
     assert not device[2]
-    # A polite later automatic ON must not discard the original OFF ownership.
     skipped = jobs.queue_on('Room', {'name': 'Later preset', 'speaker_id': 'ABC'})
     assert skipped['state'] == 'skipped'
     assert 'operation_id' not in skipped

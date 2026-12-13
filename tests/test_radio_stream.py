@@ -96,7 +96,6 @@ def test_dns_rebinding_does_not_change_connected_destination(network, monkeypatc
     addresses = iter([['93.184.216.34'], ['127.0.0.1']])
     monkeypatch.setattr(stream, '_addresses', lambda *_: next(addresses))
     assert stream.resolve(SAVED)
-    # HTTPConnection gets the literal validated address, never resolves the hostname again.
     assert network[0][0][1] == '93.184.216.34'
 
 
@@ -164,7 +163,7 @@ def test_deadline_timer_survives_connection_close_header_until_response_finishes
     connection = stream._Connection('93.184.216.34', deadline=115)
     connection.connect()
     assert ('timer', 15) in events
-    connection.close()  # http.client can detach a Connection:close socket after headers.
+    connection.close()
     assert 'cancel' not in events
     connection.timer.callback()
     assert 'shutdown' in events

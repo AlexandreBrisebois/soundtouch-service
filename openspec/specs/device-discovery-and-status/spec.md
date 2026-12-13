@@ -49,5 +49,5 @@ Public status and operation responses SHALL omit opaque content location, source
 ## Evidence
 
 - Implementation: `app/core/discovery.py`, `app/core/speaker_cache.py`, `app/core/status.py`, `app/api/routes.py`
-- Contract tests: `tests/test_discovery_identity.py`, `tests/test_speaker_cache.py`, `tests/test_status_parsing.py`, `tests/test_api.py`
+- Contract tests: `tests/test_discovery_identity.py`, `tests/test_speaker_cache.py`, `tests/test_status_parsing.py`
 

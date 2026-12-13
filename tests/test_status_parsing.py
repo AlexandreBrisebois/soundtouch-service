@@ -7,6 +7,7 @@ from requests import Response
 from requests.exceptions import Timeout
 
 from app.core import status
+from app.core.http_client import parse_speaker_xml
 
 
 NAS_CONTENT = (
@@ -19,7 +20,7 @@ NAS_CONTENT = (
 def response(body, status_code=200):
     result = Response()
     result.status_code = status_code
-    result._content = body.encode()
+    result._content = body if isinstance(body, bytes) else body.encode()
     result._content_consumed = True
     return result
 
@@ -43,6 +44,11 @@ def install_transport(monkeypatch, *results):
     return fake
 
 
+def read_now_playing(monkeypatch, body):
+    install_transport(monkeypatch, response(body))
+    return status.get_now_playing("192.0.2.1")
+
+
 @pytest.fixture(autouse=True)
 def fixed_observation_time(monkeypatch):
     monkeypatch.setattr(status.time, "time", lambda: 1234567890.0)
@@ -62,8 +68,9 @@ def test_parse_now_playing_element_preserves_aux_display_fields():
     }
 
 
-def test_parse_now_playing_prefers_radio_item_name_without_losing_raw_source():
-    parsed = status.parse_now_playing_xml(
+def test_parse_now_playing_prefers_radio_item_name_without_losing_raw_source(monkeypatch):
+    parsed = read_now_playing(
+        monkeypatch,
         '<nowPlaying source="INTERNET_RADIO"><playStatus>BUFFERING_STATE</playStatus>'
         '<ContentItem source="INTERNET_RADIO" location="station:12">'
         '<itemName>Morning Jazz</itemName></ContentItem></nowPlaying>'
@@ -74,8 +81,8 @@ def test_parse_now_playing_prefers_radio_item_name_without_losing_raw_source():
     assert parsed["content_identity"] == {"source": "INTERNET_RADIO", "location": "station:12"}
 
 
-def test_parse_now_playing_standby_keeps_identity_and_timestamps():
-    parsed = status.parse_now_playing_xml('<nowPlaying deviceID="AABBCC" source="STANDBY" />')
+def test_parse_now_playing_standby_keeps_identity_and_timestamps(monkeypatch):
+    parsed = read_now_playing(monkeypatch, '<nowPlaying deviceID="AABBCC" source="STANDBY" />')
     assert parsed == {
         "status": "Standby", "source": "STANDBY", "device_id": "AABBCC",
         "source_type": "STANDBY", "content_identity": None, "observed_at": 1234567890.0,
@@ -83,8 +90,9 @@ def test_parse_now_playing_standby_keeps_identity_and_timestamps():
     }
 
 
-def test_unknown_state_keeps_legacy_human_readable_value():
-    parsed = status.parse_now_playing_xml(
+def test_unknown_state_keeps_legacy_human_readable_value(monkeypatch):
+    parsed = read_now_playing(
+        monkeypatch,
         '<nowPlaying source="SPOTIFY"><playStatus>PAUSED_STATE</playStatus></nowPlaying>'
     )
     assert parsed["status"] == "Paused"
@@ -93,13 +101,15 @@ def test_unknown_state_keeps_legacy_human_readable_value():
     assert parsed["track"] is None
 
 
-def test_nas_identity_retains_typed_content_attributes_without_titles():
-    parsed = status.parse_now_playing_xml(
+def test_nas_identity_retains_typed_content_attributes_without_titles(monkeypatch):
+    parsed = read_now_playing(
+        monkeypatch,
         '<nowPlaying deviceID="001122AABBCC" source="STORED_MUSIC">'
         f'<playStatus>PLAY_STATE</playStatus>{NAS_CONTENT}</nowPlaying>'
     )
     assert parsed["device_id"] == "001122AABBCC"
     assert parsed["source_type"] == "STORED_MUSIC"
+    assert parsed["source"] == "Stored Music"
     assert parsed["content_identity"] == {
         "source": "STORED_MUSIC", "sourceAccount": "local-library",
         "location": "album:10589", "type": "album",
@@ -107,13 +117,17 @@ def test_nas_identity_retains_typed_content_attributes_without_titles():
 
 
 @pytest.mark.parametrize("xml", ["<errors/>", "<volume/>", "<wrapper><nowPlaying/></wrapper>"])
-def test_parser_rejects_wrong_root(xml):
+def test_parser_rejects_wrong_root(monkeypatch, xml):
     with pytest.raises(ValueError):
-        status.parse_now_playing_xml(xml)
+        status.parse_now_playing_element(ET.fromstring(xml))
+    assert read_now_playing(monkeypatch, xml) == {
+        "status": "OFFLINE", "error": "Speaker status unavailable",
+    }
 
 
-def test_empty_content_item_is_unknown_not_a_fabricated_identity():
-    parsed = status.parse_now_playing_xml(
+def test_empty_content_item_is_unknown_not_a_fabricated_identity(monkeypatch):
+    parsed = read_now_playing(
+        monkeypatch,
         '<nowPlaying source="STORED_MUSIC"><ContentItem><itemName>Same title</itemName>'
         '</ContentItem></nowPlaying>'
     )
@@ -203,10 +217,11 @@ def test_volume_validates_root_and_range(monkeypatch, body, expected):
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-32"])
-def test_xml_declarations_are_rejected_even_with_alternate_encoding(encoding):
-    body = '<!DOCTYPE a [<!ENTITY x "secret">]><nowPlaying source="&x;"/>'
+def test_xml_declarations_are_rejected_even_with_alternate_encoding(monkeypatch, encoding):
+    body = '<!DOCTYPE a [<!ENTITY x "secret">]><nowPlaying source="&x;"/>'.encode(encoding)
     with pytest.raises(ValueError):
-        status.parse_now_playing_xml(body.encode(encoding))
+        parse_speaker_xml(body, "nowPlaying")
+    assert read_now_playing(monkeypatch, body)["status"] == "OFFLINE"
 
 
 def test_duplicate_preset_ids_are_not_trusted(monkeypatch):
@@ -229,6 +244,7 @@ def test_read_uses_caller_timeout_budget(monkeypatch):
     fake = install_transport(monkeypatch, response('<nowPlaying source="AUX"/>'))
     assert status.get_now_playing("192.0.2.1", timeout=0.5)["source_type"] == "AUX"
     assert fake.calls[0][1]["timeout"] == 0.5
+    assert fake.calls[0][1]["stream"] is True
 
 
 def test_status_stream_past_deadline_is_not_fresh_evidence(monkeypatch):

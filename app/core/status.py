@@ -1,7 +1,7 @@
 import logging
 import math
 import time
-from typing import Required, TypedDict
+from typing import NotRequired, TypedDict
 import xml.etree.ElementTree as ET
 
 from requests.exceptions import RequestException
@@ -24,41 +24,40 @@ STATUS_MAP = {
 }
 
 
-class ContentIdentity(TypedDict, total=False):
+class ContentIdentity(TypedDict):
     """Raw Bose identity attributes, internal only, never a display title.
 
     Missing attributes stay missing. In particular sourceAccount/location can
     contain private identifiers or credentials and must not enter logs/API output.
     """
 
-    source: str
-    sourceAccount: str
-    location: str
-    type: str
+    source: NotRequired[str]
+    sourceAccount: NotRequired[str]
+    location: NotRequired[str]
+    type: NotRequired[str]
 
 
-class PlaybackState(TypedDict, total=False):
-    status: Required[str]
-    source: str
-    track: str | None
-    artist: str | None
-    album: str | None
-    station_name: str | None
-    art: str | None
-    raw_state: str
-    device_id: str | None
-    source_type: str
-    content_identity: ContentIdentity | None
-    observed_at: float
-    observed_monotonic: float
-    error: str
+class PlaybackState(TypedDict):
+    status: str
+    source: NotRequired[str]
+    track: NotRequired[str | None]
+    artist: NotRequired[str | None]
+    album: NotRequired[str | None]
+    station_name: NotRequired[str | None]
+    art: NotRequired[str | None]
+    raw_state: NotRequired[str]
+    device_id: NotRequired[str | None]
+    source_type: NotRequired[str]
+    content_identity: NotRequired[ContentIdentity | None]
+    observed_at: NotRequired[float]
+    observed_monotonic: NotRequired[float]
+    error: NotRequired[str]
 
 
 def _content_identity(element: ET.Element | None) -> ContentIdentity | None:
     if element is None:
         return None
     identity: ContentIdentity = {}
-    # Explicit keys keep this a typed identity, not a copy of arbitrary XML data.
     if value := element.get("source"):
         identity["source"] = value
     if value := element.get("sourceAccount"):
@@ -112,10 +111,6 @@ def parse_now_playing_element(root: ET.Element) -> PlaybackState:
     if art := root.findtext("art"):
         result["art"] = art
     return result
-
-
-def parse_now_playing_xml(xml_text: str | bytes) -> PlaybackState:
-    return parse_now_playing_element(parse_speaker_xml(xml_text, "nowPlaying"))
 
 
 def _get_xml(
@@ -172,7 +167,6 @@ def get_preset_identity(
     if root is None:
         return None
     matches = [preset for preset in root.findall("preset") if preset.get("id") == str(preset_num)]
-    # Duplicate slot IDs are ambiguous and cannot identify the intended content.
     if len(matches) != 1:
         return None
     return _content_identity(matches[0].find("ContentItem"))

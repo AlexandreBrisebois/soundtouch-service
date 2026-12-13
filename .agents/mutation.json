@@ -1,7 +1,9 @@
 {
   "description": "Mutation testing on changed files (scripts/harness/mutate.py). Python works out of the box; other languages need a tool in 'tools'. Copy one from 'examples' and adjust it.",
   "python": {"test": "python3 -m pytest -x -q {tests}", "max_mutants": 40, "timeout_factor": 4},
-  "tools": [],
+  "tools": [
+    {"paths": ["app/static/**/*.js"], "run": "test -x .venv/bin/python || { echo blocked: .venv is missing >&2; exit 77; }; python3 scripts/harness/tool.py stryker run --mutate {paths_csv}"}
+  ],
   "exclude": [],
   "fail_on_survivors": true,
   "examples": [

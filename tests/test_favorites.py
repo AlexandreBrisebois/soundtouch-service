@@ -77,7 +77,7 @@ def test_changed_whole_map_rejects_confirm(rig):
     assert calls == []
 
 
-def test_duplicate_content_in_other_slot_is_not_moved(rig):
+def test_duplicate_content_in_other_slot_is_refused_because_firmware_would_move_it(rig):
     slots, calls = rig
     slots[2] = copy.deepcopy(ITEM)
     with pytest.raises(ValueError, match='another button'):
@@ -309,7 +309,7 @@ def test_station_duplicate_does_not_create_second_record(rig):
     assert len(favorites.stations()) == 1
 
 
-def test_station_removal_preserves_legacy_descriptor_and_physical_favorite(rig, monkeypatch):
+def test_station_removal_archives_descriptor_that_speakers_may_refetch_and_keeps_favorite(rig, monkeypatch):
     monkeypatch.setenv('WISP_BASE_URL', 'http://wisp.local:9001')
     saved = favorites.add_station('Radio', 'https://radio.example/live')
     favorite = {
@@ -551,7 +551,7 @@ def test_native_readiness_does_not_require_direct_diagnostic(rig, monkeypatch):
     assert radio['available'] is False
     assert radio['native_preset'] == {
         'available': False, 'blockers': ['radio_preset_assignment_unsupported']}
-    assert radio['station_playback']['available'] is False  # /select not advertised
+    assert radio['station_playback']['available'] is False
 
 
 def test_overview_allows_spotify_connect_and_preserves_supported_workflows(rig, monkeypatch):

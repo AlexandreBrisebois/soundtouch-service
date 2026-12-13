@@ -339,7 +339,6 @@ def test_interactive_listening_replaces_active_playback_and_reports_non_idle_opt
     assert state['volume'] == 24
     assert radio_relay.for_device('A') is not None
 
-    # Non-listening forced run still requires idle
     state.update(source='STORED_MUSIC', bose='PLAY_STATE', state='PLAYING', volume=19, target=19)
     quiet = playback.begin('A', 'Quiet test', 'A')
     quiet['outcome'].update(listening_session=False, speaker_id='A')
@@ -347,14 +346,12 @@ def test_interactive_listening_replaces_active_playback_and_reports_non_idle_opt
     assert quiet['outcome']['state'] == 'unknown'
     assert quiet['outcome']['reason'] == 'direct_speaker_not_idle'
 
-    # Automatic non-forced run still requires standby
     auto = playback.begin('A', 'Scheduled radio', 'A')
     auto['outcome'].update(listening_session=False, speaker_id='A')
     relay_playback.run_on(auto, 'station', SAVED, 15, 0, False)
     assert auto['outcome']['state'] == 'unknown'
     assert auto['outcome']['reason'] == 'radio_speaker_no_longer_standby'
 
-    # /listening-options reports requires_idle=False while /readiness keeps requires_idle=True
     monkeypatch.setattr(favorites, 'station', lambda _id: {'id': 'station', 'url': SAVED})
     monkeypatch.setattr(favorites, 'device', lambda _name: {'ip': '192.0.2.10', 'device_id': 'A'})
     monkeypatch.setattr(radio_relay, 'readiness', lambda _url, _ip: {

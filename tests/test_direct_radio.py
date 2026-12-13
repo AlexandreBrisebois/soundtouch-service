@@ -92,7 +92,7 @@ def test_real_observed_success_does_not_claim_stopped_or_audible(device):
     assert outcome['reason'] == 'direct_stop_acknowledged_source_inactive'
     assert outcome['audible_confirmed'] is False
     assert outcome['physical_stop_may_be_needed'] is False
-    assert device[0]('A')['volume'] == 5  # no restoration
+    assert device[0]('A')['volume'] == 5
 
 
 @pytest.mark.parametrize('field,value', [('source', 'STORED_MUSIC'), ('volume', 31),
@@ -359,7 +359,6 @@ def test_soap_rejects_ambiguous_response_and_closes(transport, body):
 
 
 def test_write_reverifies_address_after_guard(device, monkeypatch):
-    # The write primitive's earlier address must not outlive lengthy guard reads.
     original_write = playback._write
     def write(op, callback):
         return original_write(op, lambda _ip: callback('STALE_ADDRESS'))

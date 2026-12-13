@@ -95,7 +95,7 @@ def test_empty_new_discovery_does_not_present_retained_catalog_as_found(rig, mon
     assert result.json['state'] == 'empty' and result.json['discovered'] == []
     retained = result.json['libraries'][0]
     assert retained['id'] == rig['key'] and retained['added']
-    assert retained['visible_to'] == []  # Old scan visibility cannot masquerade as current discovery.
+    assert retained['visible_to'] == []
     assert retained['observations']['A']['state'] == 'ready'
     assert len(rig['writes']) == 1
 
@@ -169,7 +169,7 @@ def test_unknown_add_blocks_writes_until_readback_and_explicit_retry(rig, monkey
     rig['sources'][A['ip']] = []
     checked = ml.check(rig['key'])
     assert checked['state'] == 'not_registered' and checked['retry_allowed']
-    assert len(rig['writes']) == 1  # Check is read-only even when retry becomes available.
+    assert len(rig['writes']) == 1
     assert ml.add(rig['key'], A['name'], 'A', confirmed=True)['retry_allowed']
     assert len(rig['writes']) == 1
     monkeypatch.setattr(ml, '_response', rig['response'])
@@ -191,7 +191,7 @@ def test_remove_timeout_check_response_exposes_explicit_retry_without_writing(ri
     checked = ml.check(rig['key'])
     assert checked['state'] == 'unknown' and not checked['retry_allowed']
     assert len(rig['writes']) == 1
-    rig['sources'][A['ip']] = [SOURCE]  # Fresh conclusive read: removal was not applied.
+    rig['sources'][A['ip']] = [SOURCE]
     app = Flask(__name__)
     app.register_blueprint(music_libraries_bp)
     checked = app.test_client().post('/api/music-libraries/' + rig['key'] + '/check', json={})
@@ -200,7 +200,7 @@ def test_remove_timeout_check_response_exposes_explicit_retry_without_writing(ri
     assert len(rig['writes']) == 1
     fresh_plan = ml.removal_plan(rig['key'], A['name'], 'A')
     ml.remove(rig['key'], fresh_plan['plan_id'], confirmed=True)
-    assert len(rig['writes']) == 1  # A fresh plan alone cannot bypass explicit Retry.
+    assert len(rig['writes']) == 1
     monkeypatch.setattr(ml, '_response', rig['response'])
     retried = ml.remove(rig['key'], fresh_plan['plan_id'], confirmed=True, retry=True)
     assert retried['state'] == 'not_registered' and not retried['retry_allowed']
@@ -248,7 +248,7 @@ def test_startup_imports_existing_registrations_and_retains_offline(rig):
     rig['sources'][A['ip']] = [copy.deepcopy(SOURCE)]
     ml.check_all()
     assert ml.get(rig['key'])['observations']['A']['state'] == 'ready'
-    ml._candidates.clear()  # Simulated restart does not lose the persisted library.
+    ml._candidates.clear()
     rig['sources'][A['ip']] = None
     result = ml.check(rig['key'])['library']
     assert result['added'] and result['observations']['A']['state'] == 'unknown'
@@ -297,7 +297,7 @@ def test_propagated_removal_pauses_each_confirmed_speaker_and_prunes_added_only(
     result = ml.remove(rig['key'], plan['plan_id'], confirmed=True)
     assert not result['library']['added']
     assert {args[0] for args, _ in rig['pauses']} == {'A', 'B'}
-    assert ml.get(rig['key'])  # Recovery tombstone retained; no music-file or preset write.
+    assert ml.get(rig['key'])
     assert len(rig['writes']) == 1
 
 
@@ -380,7 +380,6 @@ def test_later_add_preserves_other_speaker_pending_removal_reconciliation(rig):
     rig['sources'][B['ip']] = []
     ml.check(rig['key'])
     assert len(rig['pauses']) == 2
-    # The earlier intent cannot affect A's new explicit registration epoch.
     rig['sources'][A['ip']] = []
     ml.check(rig['key'])
     assert len(rig['pauses']) == 2
@@ -433,7 +432,6 @@ class NativeResponse:
 def test_native_http_success_errors_are_failures_and_responses_close(rig, monkeypatch, xml):
     real = NativeResponse(xml)
     monkeypatch.setattr(ml.command_session, 'post', lambda *a, **k: real)
-    # Fixture replaces _response; invoke the actual native parser saved on the module below.
     with pytest.raises(ValueError, match='Speaker'):
         NATIVE_RESPONSE(A, '/setMusicServiceAccount', b'<credentials/>')
     assert real.closed

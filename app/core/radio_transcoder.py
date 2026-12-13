@@ -11,7 +11,6 @@ def main():
     executable = shutil.which('ffmpeg')
     if executable is None:
         raise SystemExit(1)
-    # No shell, file input, network protocol, playlist demuxer, or user arguments.
     os.execv(executable, [executable, '-hide_banner', '-loglevel', 'error', '-nostdin',
         '-max_alloc', '16777216', '-protocol_whitelist', 'pipe', '-f', 'aac',
         '-threads', '1', '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-sn', '-dn',

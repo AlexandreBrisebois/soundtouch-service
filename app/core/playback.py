@@ -328,7 +328,6 @@ def finish(op: Operation, state: str, reason: str, observed_at: float | None = N
 def cancel(speaker: str, reason: str = 'manual_override', *, preserve_radio: bool = False) -> None:
     with _lock:
         op = _operations.get(speaker)
-        # Also invalidate another name's operation on this already-bound device.
         owner = _device_owners.get(_bindings.get(speaker, ''))
         for identity in (_bindings.get(speaker), op['device_id'] if op else None):
             if identity:
@@ -378,50 +377,6 @@ def begin(speaker: str, schedule_name: str | None = None,
         if previous_radio is not None:
             radio_relay.transfer(previous_radio, op['outcome']['operation_id'])
         return op
-
-
-def begin_radio_off(speaker: str, schedule_name: str | None, device_id: str | None,
-                    station_id: str) -> Operation | None:
-    """Never let a stale routine's OFF stop a later routine or manual session."""
-    from app.core import radio_relay
-    with _lock:
-        previous = _operations.get(speaker)
-        if (previous is not None and current(previous) and previous['recovery'] is not None
-                and previous['outcome']['state'] in {'playing', 'recovery_pending', 'recovering'}
-                and previous['device_id'] == (device_id or previous['device_id'])
-                and previous['outcome'].get('station_id') == station_id
-                and previous['outcome'].get('schedule_name') == schedule_name):
-            old_id = previous['outcome']['operation_id']
-            op = begin(speaker, schedule_name, device_id)
-            op['mode'] = 'recovery_cancel'
-            op['outcome'].update(
-                station_id=station_id, speaker_id=device_id, radio_mode='relay',
-                recovery_state='canceled', stops_operation_id=old_id)
-            return op
-        session = radio_relay.for_device(device_id or _bindings.get(speaker))
-        if session is not None:
-            if session['station_id'] != station_id or session['schedule_name'] != schedule_name:
-                return None
-            return begin(speaker, schedule_name, device_id, preserve_radio=True)
-        previous = _operations.get(speaker)
-        if (previous is not None and current(previous)
-                and previous['outcome'].get('radio_mode') == 'native'
-                and previous['outcome'].get('station_id') == station_id
-                and previous['outcome'].get('schedule_name') == schedule_name
-                and (previous['outcome']['state'] == 'playing' or previous['verified'])):
-            expected, volume = previous['expected'], previous['expected_volume']
-            op = begin(speaker, schedule_name, device_id)
-            op['mode'] = 'native_station_off'
-            op['expected'], op['expected_volume'] = expected, volume
-            return op
-        return None
-
-
-def begin_nonradio_schedule_off(speaker: str, schedule_name: str, device_id: str | None) -> Operation | None:
-    with _lock:
-        if has_radio(speaker, device_id):
-            return None
-        return begin(speaker, schedule_name, device_id)
 
 
 def begin_station_stop(speaker: str, device_id: str, station_id: str,
@@ -840,7 +795,6 @@ def _address(op: Operation, verify: bool = True) -> str | None:
         return None
     device = discovery.resolve_device(op['speaker'], op['device_id'])
     if verify and (not device or status.get_device_id(device['ip'], timeout=_budget(op)) != op['device_id']):
-        # Stale DHCP lease guard: invalidate cache and re-resolve once before failing.
         if time.monotonic() < op['deadline'] and current(op):
             discovery.invalidate_device(op['speaker'], op['device_id'])
             device = discovery.resolve_device(op['speaker'], op['device_id'])
@@ -868,8 +822,6 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
         ip = _address(op)
         if ip is None or not current(op):
             return False
-        # Dispatch reservation is atomic with cancellation. The reserved bounded
-        # command may finish; no later command can reserve after cancellation.
         with _lock:
             if not current(op):
                 return False
@@ -880,7 +832,6 @@ def _write(op: Operation, callback: Callable[[str], bool]) -> bool:
             with _lock:
                 op['outcome']['in_flight'] = False
         if not confirmed:
-            # A timeout or a failed key release may have executed at the device.
             finish(op, 'unknown', 'command_not_confirmed')
             return False
         return current(op)
@@ -922,9 +873,6 @@ def _read(op: Operation, *, allow_unselected: bool = False) -> status.PlaybackSt
     if not isinstance(data.get('observed_at'), (int, float)):
         finish(op, 'unknown', 'playback_observation_unavailable')
         return None
-    # Some speakers report this exact state when on without selected content.
-    # Explicit starts or a provenance-checked radio cycle may request this read.
-    # It never establishes playback or by itself authorizes any fade/selection.
     observed_at = data['observed_at']
     if (allow_unselected and data.get('source_type') == 'INVALID_SOURCE'
             and data.get('status') == 'Unknown' and data.get('raw_state') == 'UNKNOWN'
@@ -943,7 +891,6 @@ def matches(expected: status.ContentIdentity | dict[str, str], data: status.Play
     if expected.get('source') == 'AUX':
         return data.get('source_type') == 'AUX'
     actual = data.get('content_identity') or {}
-    # A source alone cannot distinguish two presets. Location is opaque and not logged.
     return bool(expected.get('source') and expected.get('location')) and all(
         actual.get(key) == value for key, value in expected.items() if value
         and not (key == 'type' and expected.get('source') == 'STORED_MUSIC' and not actual.get('type'))
@@ -1273,8 +1220,6 @@ def run_on(op: Operation, preset: int | None, volume: int, source: str | None = 
             'type': expected.get('type', 'dir'),
             'name': expected['location'],
         }
-    # Preset/identity reads may have taken seconds. An automatic ON must remain
-    # polite if someone started audio while those reads were in flight.
     if not force:
         latest = _read(op)
         if latest is None:
@@ -1282,12 +1227,8 @@ def run_on(op: Operation, preset: int | None, volume: int, source: str | None = 
         if latest.get('status', '').upper() != 'STANDBY':
             finish(op, 'skipped', 'speaker_active', latest.get('observed_at'))
             return
-    # Quiet the existing source BEFORE anything that might start playback. Do not
-    # restore volume on failure: that could blast the old or externally selected source.
     if not _volume(op, 0):
         return
-    # PRESET and AUX keys request the intended source directly, avoiding a POWER
-    # toggle that could resume the wrong source. Firmware behavior is qualified separately.
     selected = _write(op, lambda ip: control.select_content(ip, collection_content, timeout=_budget(op, 3.0)) if collection_content is not None else control.select_content(ip, station_content, timeout=_budget(op, 3.0)) if station_id else control.send_key(ip, 'AUX_INPUT', timeout=_budget(op, 3.0)) if source == 'AUX'
                       else control.play_preset(ip, preset or 1, timeout=_budget(op, 3.0)))
     if not selected:

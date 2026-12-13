@@ -1,10 +1,5 @@
 {
-  "baseline": {
-    "tests/test_playback_ui.py": 1,
-    "tests/test_presets_ui.py": 1,
-    "tests/test_radio_hls.py": 1,
-    "tests/test_stations_ui.py": 1
-  },
+  "baseline": {},
   "description": "No new skipped or focused tests: a test that does not run proves nothing, and the run still looks green. Give the test what it needs, or delete it and say which behavior is no longer covered. Existing skips are frozen in the baseline.",
   "exclude": [
     "scripts/harness/**",

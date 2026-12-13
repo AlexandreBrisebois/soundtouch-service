@@ -2,15 +2,13 @@
 from pathlib import Path
 import shutil
 import subprocess
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which('node')
 
 
 def checks(body):
-    if NODE is None:
-        pytest.skip('Node unavailable')
+    assert NODE, 'Node is required to run the UI tests'
     harness = r'''
 const assert=require('node:assert/strict');
 const api=require('./app/static/stations.js');

@@ -239,12 +239,10 @@ def plan(speaker: str, data: dict[str, Any]) -> dict[str, Any]:
             or not item.get('presetable') or not (item.get('is_collection') or item.get('is_dir'))):
         raise FavoriteError('Choose a playable, preset-capable folder or playlist reported by the speaker.')
     favorite_id = uuid.uuid4().hex
-    # Refresh source readiness; do not trust an earlier browse page.
     _source(found['ip'], library.source_id('STORED_MUSIC:' + item['sourceAccount']))
     if '/storePreset' not in capabilities(found['ip']):
         raise FavoriteError('Speaker does not advertise native preset programming. Existing buttons are unchanged.')
     slots = library.read_presets(found['ip'])
-    # Some firmware moves identical assignments, clearing their former slot.
     if any(existing and library.same_content(existing, item) for key, existing in slots.items() if key != slot):
         raise FavoriteError('This collection is already assigned to another button. Use that button instead to preserve existing presets.')
     value = {'id': favorite_id, 'name': name, 'kind': kind, 'speaker_id': found['device_id'], 'slot': slot,
@@ -264,7 +262,6 @@ def confirm(speaker: str, plan_id: str) -> dict[str, Any]:
     found = device(speaker)
     with _lock:
         value = _lookup(plan_id, 'plan', found['device_id'])
-        # A submitted plan is single-use, including ambiguous failures.
         del _tokens[plan_id]
     result: dict[str, Any] = {'state': 'unknown', 'message': 'Programming was not confirmed. Refresh before trying again.'}
 
@@ -288,8 +285,6 @@ def confirm(speaker: str, plan_id: str) -> dict[str, Any]:
             jobs.pause_source_schedules(value['speaker_id'], slot=value['slot'], reason='button_replaced_review_required')
         value.pop('before')
         value['state'] = 'unknown'
-        # Durable intent is written before the device command. Restart cannot turn
-        # an ambiguous write into confirmed success or silently replay it.
         with _lock:
             document = _load()
             if len(document['favorites']) >= 500:
@@ -367,7 +362,6 @@ def stations(*, seed_warnings: list[str] | None = None) -> list[dict[str, Any]]:
         try:
             document = _seed_stations(copy.deepcopy(document))
         except FavoriteError as exc:
-            # A seed failure must not disable existing records or playback links.
             if seed_warnings is not None:
                 seed_warnings.append(str(exc))
         return [copy.deepcopy(value) for value in document.get('stations', {}).values() if not value.get('removed')]
@@ -428,7 +422,6 @@ def station(station_id: str, *, allow_removed: bool = False) -> dict[str, Any]:
             if value.get('removed') and not allow_removed:
                 raise FavoriteError('Station not found in the library.')
             return copy.deepcopy(value)
-    # Do not acquire the draft lock under the persisted-store lock.
     from app.core import station_drafts
     return station_drafts.station(station_id)
 
@@ -439,8 +432,6 @@ def remove_station(station_id: str) -> None:
         value = document.get('stations', {}).get(station_id)
         if not isinstance(value, dict) or value.get('removed'):
             raise FavoriteError('Station not found in the library.')
-        # Speakers may refetch descriptors after a library removal. Archive the
-        # record; never erase a live device reference or issue a device command.
         value['removed'] = True
         _save(document)
 

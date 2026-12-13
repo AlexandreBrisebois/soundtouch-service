@@ -4,24 +4,25 @@ Read by the `designer` skill before any user-visible work. Keep it under a page.
 
 ## The feeling
 
-When someone finishes using {{PROJECT_NAME}}, they should feel:
+When someone finishes using Wisp, they should feel:
 
-> {{ONE_SENTENCE_FEELING}}
+> Home is calm, and I didn't have to think about it.
 
 ## Who and when
 
-{{PRIMARY_USERS_AND_REAL_CONDITIONS}}
-<!-- e.g. "Parents on a phone at 5pm, one hand busy, interrupted often." -->
+The household on a phone at home, often half-awake or busy.
 
 ## Personality
 
-| We are             | We are not            |
-| ------------------ | --------------------- |
-| {{THREE_ADJECTIVES}} | {{THREE_ANTI_ADJECTIVES}} |
+| We are               | We are not              |
+| -------------------- | ----------------------- |
+| Calm, quiet, honest  | Flashy, chatty, demanding |
 
 ## References
 
-{{TWO_OR_THREE_PRODUCTS_WHOSE_FEEL_YOU_ADMIRE_AND_WHY}}
+- iPhone Sleep alarm: a gentle wake-up, set once and forgotten.
+- Sonos app: room-by-room control of what is playing.
+- Calm: a soft, unhurried visual style.
 
 ## Non-negotiables
 

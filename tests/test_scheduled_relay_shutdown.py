@@ -3,13 +3,13 @@ import pytest
 
 from app.core import playback, radio_relay as relay, relay_playback
 from tests.test_direct_radio import device as device  # noqa: F401
-from tests.test_radio_relay import radio as radio, start  # noqa: F401
+from tests.test_radio_relay import radio as radio, scheduled_off, start  # noqa: F401
 
 
 def test_scheduled_relay_shutdown_verifies_standby(device, radio, monkeypatch):
-    start()
+    original = start()
     session = relay.for_device('A')
-    op = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    op = scheduled_off(original)
     calls = []
     monkeypatch.setattr(playback.control, 'power_action',
                         lambda ip, **kw: calls.append(ip) or True)
@@ -22,9 +22,9 @@ def test_scheduled_relay_shutdown_verifies_standby(device, radio, monkeypatch):
 
 
 def test_scheduled_relay_replacement_before_power_prevents_toggle(device, radio, monkeypatch):
-    start()
+    original = start()
     session = relay.for_device('A')
-    op = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    op = scheduled_off(original)
     calls = []
     monkeypatch.setattr(playback.control, 'power_action',
                         lambda ip, **kw: calls.append(ip) or True)
@@ -46,9 +46,9 @@ def test_scheduled_relay_replacement_before_power_prevents_toggle(device, radio,
 
 
 def test_scheduled_relay_unknown_standby_never_retries_power(device, radio, monkeypatch):
-    start()
+    original = start()
     session = relay.for_device('A')
-    op = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    op = scheduled_off(original)
     calls = []
     monkeypatch.setattr(playback.control, 'power_action',
                         lambda ip, **kw: calls.append(ip) or True)
@@ -61,9 +61,8 @@ def test_scheduled_relay_unknown_standby_never_retries_power(device, radio, monk
 
 
 def test_scheduled_marker_routes_generic_off_to_power_phase(device, radio, monkeypatch):
-    start()
-    op = playback.begin_radio_off('A', 'Morning', 'A', 'station')
-    op['outcome']['scheduled_shutdown'] = True
+    original = start()
+    op = scheduled_off(original)
     calls = []
     monkeypatch.setattr(playback.control, 'power_action',
                         lambda ip, **kw: calls.append(ip) or True)
@@ -107,7 +106,7 @@ def test_scheduled_relay_shutdown_survives_immediate_stream_disconnect_on_stop(d
 
 
 def test_scheduled_relay_post_stop_waits_for_delayed_inactive_transition(device, radio, monkeypatch):
-    start()
+    original = start()
     session = relay.for_device('A')
     original_soap = relay_playback.direct_radio._soap
     stopped_written = [False]
@@ -142,7 +141,7 @@ def test_scheduled_relay_post_stop_waits_for_delayed_inactive_transition(device,
         return True
 
     monkeypatch.setattr(playback.control, 'power_action', power)
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    off = scheduled_off(original)
     assert off is not None
     relay_playback.run_off(off, session, 0, power_off=True)
     assert calls == ['A']
@@ -152,7 +151,7 @@ def test_scheduled_relay_post_stop_waits_for_delayed_inactive_transition(device,
 
 
 def test_scheduled_relay_post_stop_already_standby_skips_power_toggle(device, radio, monkeypatch):
-    start()
+    original = start()
     session = relay.for_device('A')
     original_soap = relay_playback.direct_radio._soap
 
@@ -164,7 +163,7 @@ def test_scheduled_relay_post_stop_already_standby_skips_power_toggle(device, ra
 
     monkeypatch.setattr(relay_playback.direct_radio, '_soap', soap)
     monkeypatch.setattr(playback.control, 'power_action', lambda *a, **kw: pytest.fail('must not toggle standby'))
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    off = scheduled_off(original)
     assert off is not None
     relay_playback.run_off(off, session, 0, power_off=True)
     assert off['outcome']['state'] == 'completed'
@@ -181,7 +180,7 @@ def test_relay_fade_in_volume_timeout_retains_lease_and_allows_scheduled_shutdow
     def set_volume(ip, value, **kwargs):
         if value == 1:
             device[1].append((ip, 'volume', value))
-            return True  # speaker lags and stays at 0/0 until later
+            return True
         return original_set_volume(ip, value, **kwargs)
 
     monkeypatch.setattr(relay_playback.control, 'set_volume', set_volume)
@@ -192,7 +191,6 @@ def test_relay_fade_in_volume_timeout_retains_lease_and_allows_scheduled_shutdow
     assert relay.for_device('A') is not None
     assert not radio[0][0].closed
 
-    # Speaker eventually settles to pending volume 1.
     device[0]('A').update(volume=1, target=1)
     monkeypatch.setattr(relay_playback.control, 'set_volume', original_set_volume)
     calls = []
@@ -231,7 +229,7 @@ def test_scheduled_off_cancels_active_relay_recovery(device, radio, monkeypatch)
 
 
 def test_positive_relay_fade_out_coalesces_under_lag_and_powers_off(device, radio, monkeypatch):
-    start(volume=10)
+    original = start(volume=10)
     session = relay.for_device('A')
     monkeypatch.setattr(playback, 'wait', lambda operation, delay: device[2].__setitem__(0, device[2][0] + 15.0) or playback.current(operation))
     calls = []
@@ -242,7 +240,7 @@ def test_positive_relay_fade_out_coalesces_under_lag_and_powers_off(device, radi
         return True
 
     monkeypatch.setattr(playback.control, 'power_action', power)
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    off = scheduled_off(original)
     assert off is not None
     before_writes = len(device[1])
     relay_playback.run_off(off, session, 60, power_off=True)
@@ -258,7 +256,7 @@ def test_positive_relay_fade_out_coalesces_under_lag_and_powers_off(device, radi
 
 
 def test_scheduled_relay_post_stop_unknown_inactive_variant_powers_off(device, radio, monkeypatch):
-    start()
+    original = start()
     session = relay.for_device('A')
     original_soap = relay_playback.direct_radio._soap
     calls = []
@@ -276,7 +274,7 @@ def test_scheduled_relay_post_stop_unknown_inactive_variant_powers_off(device, r
 
     monkeypatch.setattr(relay_playback.direct_radio, '_soap', soap)
     monkeypatch.setattr(playback.control, 'power_action', power)
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    off = scheduled_off(original)
     assert off is not None
     relay_playback.run_off(off, session, 0, power_off=True)
     assert calls == ['A']

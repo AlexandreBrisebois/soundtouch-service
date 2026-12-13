@@ -8,7 +8,7 @@ from app.scheduler import jobs
 from tests.test_direct_radio import SAVED
 from tests.test_direct_radio import device as device  # noqa: F401
 from tests.test_radio_relay import radio as radio  # noqa: F401
-from tests.test_radio_relay import start
+from tests.test_radio_relay import scheduled_off, start
 
 
 class ReservedWorkers:
@@ -347,9 +347,9 @@ def test_gate_release_holds_generation_boundary_against_cancel(
 
 def test_matching_schedule_off_cancels_pending_recovery_without_speaker_command(
         device, radio, monkeypatch):
-    disconnect_playing(device, radio, monkeypatch)
+    original, _, _ = disconnect_playing(device, radio, monkeypatch)
     before = list(device[1])
-    off = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    off = scheduled_off(original)
     assert off is not None
     playback.run_off(off, 60)
     assert device[1] == before

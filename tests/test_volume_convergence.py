@@ -2,7 +2,7 @@
 import pytest
 
 from app.core import direct_radio, playback, radio_relay, relay_playback
-from tests.test_radio_relay import device as device, radio as radio, start  # noqa: F401
+from tests.test_radio_relay import device as device, radio as radio, scheduled_off, start  # noqa: F401
 
 
 def test_relay_accepts_old_target_then_converges(device, radio, monkeypatch):
@@ -24,13 +24,13 @@ def test_relay_accepts_old_target_then_converges(device, radio, monkeypatch):
     monkeypatch.setattr(relay_playback.direct_radio, '_snapshot', snapshot)
     monkeypatch.setattr(op['changed'], 'wait', lambda delay: device[2].__setitem__(0, device[2][0] + delay))
     relay_playback._volume(op, session, 5, 0)
-    assert device[1].count(('A', 'volume', 0)) == 2  # initial quiet and this write
+    assert device[1].count(('A', 'volume', 0)) == 2
     assert room['volume'] == room['target'] == 0
 
 
 def test_relay_rejects_target_regression_after_new_target_observed(device, radio, monkeypatch):
-    start()
-    op = playback.begin_radio_off('A', 'Morning', 'A', 'station')
+    original = start()
+    op = scheduled_off(original)
     assert op is not None
     session = radio_relay.for_device('A')
     room = device[0]('A')
