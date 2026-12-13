@@ -9,20 +9,32 @@ from datetime import datetime
 import pytest
 
 
-def test_auto_on_job_sanitizes_arguments_and_uses_operation(monkeypatch):
+def test_queued_run_sanitizes_arguments_and_uses_operation(monkeypatch):
     calls = []
-    monkeypatch.setattr(jobs.playback, 'begin', lambda name, **kwargs: {'speaker': name})
+    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', InlinePool())
     monkeypatch.setattr(jobs.playback, 'run_on', lambda *args: calls.append(args))
-    jobs.auto_on_job('Room', 99, 250, fade_in_duration=-1, force=True)
-    assert calls == [({'speaker': 'Room'}, 6, 100, None, 0.0, True)]
+    schedule = jobs.sanitize_config({'Room': [{
+        'name': 'Morning', 'on_time': '06:15', 'preset': 99, 'volume': 250,
+        'fade_in_duration': -1}]})['Room'][0]
+    accepted = jobs.queue_on('Room', schedule, force=True)
+    assert [(op['speaker'], *rest) for op, *rest in calls] == [('Room', 6, 100, None, 0.0, True)]
+    assert calls[0][0]['outcome']['operation_id'] == accepted['operation_id']
 
 
-def test_auto_off_job_uses_cancelable_operation(monkeypatch):
+def test_queued_end_uses_cancelable_operation(monkeypatch):
     calls = []
-    monkeypatch.setattr(jobs.playback, 'begin', lambda name, **kwargs: {'speaker': name})
+    monkeypatch.setattr(jobs, 'CONTROL_WORKER_POOL', InlinePool())
     monkeypatch.setattr(jobs.playback, 'run_off', lambda *args: calls.append(args))
-    jobs.auto_off_job('Room', fade_out_duration=30)
-    assert calls == [({'speaker': 'Room'}, 30)]
+    owner = jobs.playback.begin('Room', 'Morning', 'ABC')
+    owner['outcome']['automatic_schedule'] = True
+    owner['expected'], owner['expected_volume'] = {'source': 'AUX'}, 10
+    jobs.playback.confirm_schedule_owner(owner)
+    owner_id = owner['outcome']['operation_id']
+    jobs.queue_off('Room', {'name': 'Morning', 'fade_out_duration': 30}, owner_id)
+    assert [(op['speaker'], duration) for op, duration in calls] == [('Room', 30)]
+    assert calls[0][0]['outcome']['stops_operation_id'] == owner_id
+    jobs.playback.cancel('Room')
+    assert not jobs.playback.current(calls[0][0])
 
 
 def test_sanitize_config_normalizes_legacy_entries():

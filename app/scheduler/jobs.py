@@ -612,23 +612,6 @@ def config_io_worker() -> None:
         finally:
             config_queue.task_done()
 
-def auto_on_job(speaker_name: str, preset: int | None, volume: int,
-                source: str | None = None,
-                fade_in_duration: float = DEFAULT_FADE_IN_DURATION_SECONDS,
-                force: bool = False) -> None:
-    op = playback.begin(speaker_name)
-    playback.run_on(op, _coerce_int(preset, DEFAULT_PRESET, 1, 6),
-                    _coerce_int(volume, DEFAULT_VOLUME, 0, 100), source,
-                    _coerce_non_negative_float(fade_in_duration, DEFAULT_FADE_IN_DURATION_SECONDS),
-                    force)
-
-
-def auto_off_job(speaker_name: str,
-                 fade_out_duration: float = DEFAULT_FADE_OUT_DURATION_SECONDS) -> None:
-    op = playback.begin(speaker_name, preserve_radio=True)
-    playback.run_off(op, fade_out_duration)
-
-
 def _execute_operation(func: Any, op: playback.Operation, *args: Any) -> None:
     try:
         func(op, *args)
