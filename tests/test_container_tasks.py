@@ -138,7 +138,7 @@ def test_other_container_ownership_refused(tmp_path, monkeypatch):
         dev.owned_container(tmp_path, 'name')
 
 
-def test_inspect_error_is_not_absence(tmp_path, monkeypatch):
+def test_inspect_error_from_a_healthy_daemon_is_not_absence(tmp_path, monkeypatch):
     monkeypatch.setattr(dev, 'docker', lambda *a, **k: SimpleNamespace(
         returncode=1, stdout='', stderr='permission denied'))
     with pytest.raises(ValueError):
@@ -239,3 +239,38 @@ def test_context_override_cannot_hide_remote_endpoint(monkeypatch):
         {'Endpoints': {'docker': {'Host': 'ssh://remote'}}}])))
     with pytest.raises(ValueError):
         dev.check_local_engine()
+
+
+def fake_engine(returncode=0, stdout='', stderr=''):
+    seen = []
+
+    def run(command, *, check, text, capture_output):
+        seen.append((command, capture_output, check))
+        if check and returncode:
+            raise dev.subprocess.CalledProcessError(returncode, command)
+        return SimpleNamespace(returncode=returncode, stdout=stdout if capture_output else None,
+                               stderr=stderr if capture_output else None)
+
+    return run, seen
+
+
+def test_docker_commands_stream_their_output_and_fail_loudly_by_default(monkeypatch):
+    run, seen = fake_engine()
+    monkeypatch.setattr(dev.subprocess, 'run', run)
+    assert dev.docker('logs', 'id').returncode == 0
+    assert seen == [(['docker', 'logs', 'id'], False, True)]
+
+
+def test_missing_container_is_read_from_inspect_without_failing_the_task(tmp_path, monkeypatch):
+    run, _ = fake_engine(returncode=1, stderr='Error: No such object: name')
+    monkeypatch.setattr(dev.subprocess, 'run', run)
+    assert dev.owned_container(tmp_path, 'name') is None
+
+
+@pytest.mark.parametrize('speakers', [
+    ','.join(f'192.168.1.{i}' for i in range(2, 11)), '192.168.1.2,'])
+def test_settings_need_one_to_eight_complete_speaker_addresses(monkeypatch, speakers):
+    monkeypatch.setenv('WISP_BASE_URL', 'http://192.168.1.10:9001')
+    monkeypatch.setenv('WISP_SPEAKER_IPS', speakers)
+    with pytest.raises(ValueError, match='one to eight'):
+        dev.settings()
