@@ -1,6 +1,5 @@
 import dataclasses
 import selectors
-import shutil
 import signal
 import sys
 import subprocess
@@ -165,10 +164,13 @@ def test_no_segment_replay_and_tail_start():
         '102.aac', '103.aac', '104.aac']
 
 
-@pytest.mark.skipif(sys.platform != 'linux' or shutil.which('ffmpeg') is None,
-                    reason='Linux FFmpeg adapter unavailable')
-def test_real_pipe_transcoder_two_sessions_cancel_isolation(monkeypatch):
-    # Synthetic tone only: no broadcaster content, network, speaker, or recording.
+MACOS_CHILD = ("import resource; limit = resource.setrlimit; "
+    "resource.setrlimit = lambda kind, value: None if kind == resource.RLIMIT_AS "
+    "else limit(kind, value); "
+    "from app.core.radio_transcoder import main; main()")
+
+
+def test_real_pipe_transcoder_two_synthetic_tone_sessions_cancel_isolation(monkeypatch):
     result = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
         'sine=frequency=440:duration=6', '-c:a', 'aac', '-f', 'adts', 'pipe:1'],
         capture_output=True, check=True, timeout=10)
@@ -183,6 +185,11 @@ def test_real_pipe_transcoder_two_sessions_cancel_isolation(monkeypatch):
             self.closed = True
     monkeypatch.setenv('WISP_ENABLE_HLS_RADIO', '1')
     monkeypatch.setattr(hls, 'Fetcher', Fetch)
+    if sys.platform == 'darwin':
+        spawn = subprocess.Popen
+        monkeypatch.setattr(hls.sys, 'platform', 'linux')
+        monkeypatch.setattr(hls.subprocess, 'Popen', lambda args, **options: spawn(
+            [args[0], '-c', MACOS_CHILD], **options))
     a = hls.open_ici_stream(hls.SAVED_URL)
     b = hls.open_ici_stream(hls.SAVED_URL)
     try:
