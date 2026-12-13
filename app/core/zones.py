@@ -52,32 +52,6 @@ def set_zone(
     return control._post_command(master_ip, "setZone", _zone_xml(master_id, members), timeout=timeout)
 
 
-def add_zone_slave(
-    master_ip: str,
-    master_id: str,
-    slave: dict[str, str],
-    *,
-    timeout: float = HTTP_POST_TIMEOUT_SECONDS,
-) -> bool:
-    """Add one slave speaker to an existing zone."""
-    if not master_id or not master_ip:
-        return False
-    return control._post_command(master_ip, "addZoneSlave", _zone_xml(master_id, [slave]), timeout=timeout)
-
-
-def remove_zone_slave(
-    master_ip: str,
-    master_id: str,
-    slave: dict[str, str],
-    *,
-    timeout: float = HTTP_POST_TIMEOUT_SECONDS,
-) -> bool:
-    """Remove one slave speaker from an existing zone."""
-    if not master_id or not master_ip:
-        return False
-    return control._post_command(master_ip, "removeZoneSlave", _zone_xml(master_id, [slave]), timeout=timeout)
-
-
 def disband_zone(
     master_ip: str,
     master_id: str,
