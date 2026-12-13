@@ -24,8 +24,8 @@
     },
     "python": {
       "owned": {
-        ".agents/packs/python/pyproject.recommended.toml": "003c5856f6741789bc2a43822c42c56cd4f6f134d3a4d6081eac637685b56dd3",
-        ".agents/skills/python/SKILL.md": "b844f32b261356856090200a808e03e712b0f79b9b23348c6b3d141e6f9d1382"
+        ".agents/packs/python/pyproject.recommended.toml": "327c575932c83a33f7b560bd6a327c0cc5c35766a71d7bc49ae852a27202a9c7",
+        ".agents/skills/python/SKILL.md": "4c89841f6a699b9050d25da012904bbefcef866f6e7af7c402387813120fbf10"
       },
       "seed": [
         ".agents/ratchets/py-bare-except.json",
@@ -33,17 +33,14 @@
         ".agents/ratchets/py-naive-datetime.json",
         ".agents/features/python.json"
       ],
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     "writing": {
       "owned": {
-        ".agents/skills/writing-challenger/SKILL.md": "c6cd1262d8ee0bcee92516bc0e2944d973372d969f19609eb1306d83c9680181",
-        ".agents/skills/writing-editor/SKILL.md": "5f5ebf0df23b58812c926158946d3a65f5cc3cb78b5b8995d7fc0983fd719b07",
-        ".agents/skills/writing-editor/contract.md": "44080d4b56450ddb40f71daa96b41465e92737548386ba0c6383e44f0df3ca13",
-        ".agents/skills/writing-researcher/SKILL.md": "7bf92fe738b14ff7c852237171cb028ca00b1aee07a90b4b88f2aa7a963b5693"
+        ".agents/skills/writing/SKILL.md": "75b76f825014d77cf370db6ce85eb860134feafc6ef8eee81677b3bbf4a814a4"
       },
       "seed": [],
-      "version": "1.0.0"
+      "version": "2.0.0"
     }
   }
 }

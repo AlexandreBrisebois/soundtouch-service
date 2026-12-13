@@ -1,0 +1,23 @@
+{
+  "files": {
+    ".agents/hooks/guard.py": "85e93587511a1da69bc4eaa5dc4318ca66cf089f23110d6fba34ff778c5c0c53",
+    ".agents/ratchets/code-comments.json": "d9cf20f8d546a36aa7414bddd5e4e08793ab444e4666e30837dd0fc6552b60e3",
+    ".agents/ratchets/skipped-tests.json": "5134e49fbe29122013b569cdf8655dfac8af8fdb383737f62bf37e97e3227d14",
+    ".agents/skills/tech-debt/SKILL.md": "ad3327464fedaa0b81a26cfecc7c3481f1c1eb5ca8c5fba25a3d24a2841da5db",
+    "scripts/harness/.gitignore": "32dae3052f331ee34d628ef535709b301259a45df7c7522c4d35dcf49873f00b",
+    "scripts/harness/check.py": "c91b5666ee7d1da726dfade534434468d1d72e2f9cc29495f865390e9290370b",
+    "scripts/harness/crap.py": "f3264e9501981c6ece6102238cbcaecb015336072113435470e3687113f935ca",
+    "scripts/harness/feature_map.py": "eea09d529fdbbf002cddf14434aff30a2176473dfa413fbf1985fffa9108454c",
+    "scripts/harness/features.py": "950597f8b110d24078ed6111ac7707acbea2a2ff656a0bda75647858b8e797c6",
+    "scripts/harness/harness_lib.py": "65e9322a81be4956bb6786e15e9d1a919c53f2d3d3021d6f7f60f9cccf8c5721",
+    "scripts/harness/lease.py": "017ead3bee4d7ba9395a0f72486844d6a15f47598da88cdd72fe5e0f8fc543ad",
+    "scripts/harness/log.py": "0c58b80bada760f3466a6d08ef4c47b4fd70f43b4c36f5418a56bdd562e2e7f9",
+    "scripts/harness/mutate.py": "0fc40a1eb9f0668bd50d75d84f950804532b4c3f6fd390f5287763ce48b7ddd5",
+    "scripts/harness/ratchet.py": "e6c0c2cfbd59c8593b1cccb8e366cf006b79ccb74adaf9317bcf1aec1c20e1d6",
+    "scripts/harness/swarm_audit.py": "1549b9f4e7e8c5f065e3f2833222d9d49d81896eb2fb23f35864219e5fda34fc",
+    "scripts/harness/tool.py": "500269cdddfafe5edfc2d473fac7ce39aa41664d7cfcbcc59154dc54f1038be1",
+    "scripts/harness/verify.py": "64426d2953b7589264447f3ea430411faf665ea1b86a82c2eedefa891187ea27",
+    "scripts/harness/wave.py": "009128978ebabab1538beb540369abe817418800c3760581f3d24520e34818e0",
+    "scripts/harness/worktree.py": "fe6f16c199b23ac999de6fb5ed22d4ad93de497160a27f47153adef8ff19d063"
+  }
+}

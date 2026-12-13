@@ -10,7 +10,6 @@ No features yet. Add `.agents/features/<id>.json` (see `scripts/harness/features
 
 | Domain (`id`) | Owns | Checks on these paths | Checks on any change |
 | --- | --- | --- | --- |
-| **Application baseline** (`app`) | `app/**/*.py`, `tests/**/*.py` | `lint`, `unit` | - |
 | **Design system** (`design`) | `docs/design/**`, `scripts/design/**` | `design` | - |
 | **Agent harness** (`harness`) | `AGENTS.md`, `**/AGENTS.md`, `**/CLAUDE.md`, `GEMINI.md`, `.agents/**`, `.claude/**`, `.kiro/**`, `.github/copilot-instructions.md`, `scripts/harness/**`, `.github/workflows/harness.yml`, `**/*.md` | `harness` | `feature-map`, `ratchets`, `debug-probes`, `crap-gate`, `mutation` |
-| **Python baseline** (`python`) | `**/*.py` | `py-lint`, `py-format`, `py-types`, `py-test` | - |
+| **Python baseline** (`python`) | `**/*.py` | `py-lint`, `py-types`, `py-test` | - |
