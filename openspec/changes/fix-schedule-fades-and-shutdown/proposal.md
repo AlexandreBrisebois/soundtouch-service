@@ -9,7 +9,7 @@ The user reports a regression: radio schedules start but do not fade to the conf
 - Confirm acknowledged volume changes through bounded fresh readback, tolerating device convergence without replaying ambiguous writes or weakening quiet-start and takeover checks.
 - Separate an occurrence's playback ownership from the success of its fade operation so a failed fade alone does not discard an otherwise verifiable scheduled end.
 - Make scheduled radio and MP3 completion mean verified Standby; distinguish this from a listening-session Stop and from merely closing the relay.
-- **BREAKING, proposed for review:** protect manual replacement audio from non-radio schedule OFF, replacing the current contract that allows OFF to adopt and stop that audio. Explicit manual volume/source/transport control releases the current occurrence, including its later OFF.
+- **Reversed 2026-12-13 (see design):** a non-radio schedule OFF always fades and powers off whatever is playing. Explicit manual volume/source/transport control releases fades, and the later OFF of radio routines only.
 - **Behavior change, proposed for review:** reconcile a still-owned end missed during a running process, without late ON playback. Retain conservative restart invalidation; never infer ownership from matching music alone.
 - The user selected **begin fading at the configured end time; turn off afterward**. Preserve that dispatch timing and make the UI/runtime distinction explicit.
 
@@ -22,7 +22,7 @@ None. Reuse existing schedule and playback safety owners.
 ### Modified Capabilities
 
 - `schedule-management-and-execution`: occurrence identity, end timing and same-process missed-end reconciliation, accurate runtime timing and outcomes.
-- `playback-safety-and-ownership`: bounded volume convergence, occurrence ownership independent of fade success, protected OFF and verified Standby across native radio, relay radio and MP3 paths.
+- `playback-safety-and-ownership`: bounded volume convergence, occurrence ownership independent of fade success, OFF rules and verified Standby across native radio, relay radio and MP3 paths.
 
 ## Impact
 

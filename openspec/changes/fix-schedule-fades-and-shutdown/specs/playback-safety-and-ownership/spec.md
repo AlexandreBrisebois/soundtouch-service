@@ -19,12 +19,25 @@ For normal preset, favorite, collection, AUX, and supported station starts, Wisp
 - **AND** source selection or relay audio release still waits for confirmed zero
 
 ### Requirement: Apply explicit OFF ownership rules
-A schedule OFF SHALL act only on its accepted occurrence's current speaker/session ownership, for radio and non-radio sources. Failed fade completion alone SHALL NOT remove an otherwise verifiable occurrence owner. Manual override, supersession, restart or contradictory evidence SHALL invalidate that authority. An OFF SHALL never adopt unrelated current audio, including a manual run of the same source.
+A radio routine (one that names a station) SHALL act at OFF only while its own automatic occurrence owns the speaker session. A non-radio routine's OFF SHALL always fade and power off whatever the speaker is playing, except audio another routine's automatic occurrence currently owns. Every OFF SHALL require fresh identity-matched known-awake state before POWER and SHALL leave Standby alone.
 
 #### Scenario: Non-radio OFF finds active audio
-- **WHEN** a configured non-radio OFF occurs and fresh state confirms its current occurrence still owns that audio
-- **THEN** Wisp fades from the confirmed volume and requests verified Standby
-- **AND** manually started replacement audio is left untouched
+- **WHEN** a non-radio OFF is due after the user started other music, changed volume or source through Wisp or on the speaker, or cancelled automation for that run
+- **THEN** Wisp fades from the freshly confirmed volume and requests verified Standby
+
+#### Scenario: Scheduled ON was skipped or does not exist
+- **WHEN** a non-radio OFF is due for a routine whose ON was skipped because the speaker was already in use, or a routine that has only an OFF time
+- **THEN** Wisp fades and powers off the current audio
+
+#### Scenario: Another routine owns the speaker
+- **WHEN** a non-radio OFF is due while another routine's automatic occurrence is still playing its own content at its own volume
+- **THEN** Wisp sends no command and records that another routine owns the speaker
+- **AND** while that other automatic start is still unverified, the due OFF waits for its result
+
+#### Scenario: Takeover during the OFF fade
+- **WHEN** volume or source changes while an OFF fade is in progress
+- **THEN** Wisp cancels the remaining fade and sends no POWER
+- **AND** track advancement within the same NAS music account is not a takeover
 
 #### Scenario: Radio ownership changed
 - **WHEN** an old radio OFF event no longer owns the speaker session
@@ -32,13 +45,13 @@ A schedule OFF SHALL act only on its accepted occurrence's current speaker/sessi
 
 #### Scenario: Fade-up ended without reaching the target
 - **WHEN** playback was confirmed for the occurrence but its fade ended unknown solely because volume convergence expired
-- **THEN** the due end is evaluated independently of fade success using current occurrence, identity, content, transport and volume evidence
-- **AND** ambiguous writes or unexplained external state do not authorize cleanup commands
+- **THEN** the due end is evaluated independently of fade success using current identity and volume evidence, and for radio also current occurrence, content and transport evidence
 
 #### Scenario: Explicit manual control overrides an occurrence
 - **WHEN** a user changes volume, source, power, transport or cancels automation through Wisp
-- **THEN** Wisp revokes that occurrence's pending fades and future OFF before reserving the manual command
+- **THEN** Wisp revokes that occurrence's pending fades, and for a radio routine its future OFF, before reserving the manual command
 - **AND** fresh contradictory physical-control evidence has the same effect; absence of observable evidence does not imply infallible physical interception
+- **AND** a non-radio routine's OFF time still applies
 
 ## ADDED Requirements
 
@@ -52,7 +65,7 @@ After one acknowledged volume write, Wisp SHALL allow at most five seconds of fr
 
 #### Scenario: External volume interrupts convergence
 - **WHEN** a fresh value lies outside the acknowledged transition, regresses after observed progress, or reports a target other than the pending target or the unchanged pre-write actual/target pair
-- **THEN** Wisp releases automation ownership and sends no later fade or scheduled power command
+- **THEN** Wisp releases automation ownership and sends no later fade command; a radio occurrence sends no scheduled power command, while a non-radio routine's OFF time still applies
 
 #### Scenario: Command acknowledgement is ambiguous
 - **WHEN** a volume or shutdown command times out or returns an unrecognized acknowledgement
@@ -62,10 +75,10 @@ After one acknowledged volume write, Wisp SHALL allow at most five seconds of fr
 #### Scenario: Volume never settles
 - **WHEN** the convergence deadline expires without target confirmation
 - **THEN** Wisp records volume-not-confirmed, leaves volume unchanged and sends no further fade write
-- **AND** a later end can proceed only after fresh evidence resolves the pending transition and confirms retained ownership
+- **AND** a later radio end can proceed only after fresh evidence resolves the pending transition and confirms retained ownership
 
 ### Requirement: Scheduled shutdown requires verified Standby
-Scheduled OFF completion SHALL require fresh identity-matched Standby for native radio, relay radio and MP3 playback. Transport Stop, source inactivity, relay closure and command acknowledgement alone SHALL NOT count as powered off. Wisp SHALL request POWER only with fresh adapter-proven known-awake state and current ownership, at most once; Unknown, unsupported invalid, missing or contradictory state SHALL prohibit a blind toggle.
+Scheduled OFF completion SHALL require fresh identity-matched Standby. Stop, source inactivity, relay closure or acknowledgement alone SHALL NOT count. POWER SHALL require fresh known-awake state and OFF authority, at most once; unknown or contradictory state SHALL prohibit a blind toggle. One speaker SHALL NOT get a second shutdown while one is in progress or just ended unconfirmed.
 
 #### Scenario: Relay transport stops but the speaker remains awake
 - **WHEN** an owned scheduled relay fade reaches zero and Stop reports source inactivity
@@ -74,7 +87,7 @@ Scheduled OFF completion SHALL require fresh identity-matched Standby for native
 
 #### Scenario: Speaker is already in Standby
 - **WHEN** fresh matching state reports Standby before shutdown
-- **THEN** Wisp sends no POWER toggle and records verified Standby for that owned end
+- **THEN** Wisp sends no POWER toggle and records verified Standby for that end
 
 #### Scenario: Standby is delayed or unavailable
 - **WHEN** one shutdown command is acknowledged but Standby is not yet reported
@@ -82,7 +95,7 @@ Scheduled OFF completion SHALL require fresh identity-matched Standby for native
 - **AND** expiry reports shutdown unknown without a second POWER toggle
 
 #### Scenario: Fade-down fails before shutdown
-- **WHEN** fade-down cannot finish but fresh evidence still proves current ownership and known awake state
+- **WHEN** fade-down cannot finish but fresh evidence still proves the OFF authority and known awake state
 - **THEN** Wisp may request the single safe shutdown without claiming the fade succeeded
 - **AND** ownership loss, ambiguous writes or unresolved pending volume prohibit that command and produce a visible incomplete-end reason
 
