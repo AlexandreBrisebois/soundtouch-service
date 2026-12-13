@@ -644,7 +644,8 @@ def _execute_scheduled_off(speaker_name: str, schedule: Schedule, operation_id: 
     op, end_reason = routine_off.begin(speaker_name, operation_id, schedule, own_only)
     if op is None:
         end_state = {'shutdown_ownership_unconfirmed': 'unknown',
-                     'other_routine_starting': 'pending'}.get(end_reason, 'skipped')
+                     'other_routine_starting': 'pending',
+                     'shutdown_already_in_progress': 'pending'}.get(end_reason, 'skipped')
         with _end_lock:
             end = _scheduled_ends.get(operation_id)
             if end is not None:

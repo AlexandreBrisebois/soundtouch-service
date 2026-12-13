@@ -56,7 +56,7 @@ def routine_off_due(speaker: str, schedule: Schedule, now: float, minute: str,
         if entry['speaker'] != speaker or entry['schedule']['name'] != schedule['name']:
             continue
         ends_at = datetime.fromtimestamp(entry['end']).strftime('%Y-%m-%d %H:%M')
-        if entry.get('state') in {'pending', 'dispatching'} or ends_at == due:
+        if entry.get('state') == 'dispatching' or ends_at == due:
             return False
     return True
 

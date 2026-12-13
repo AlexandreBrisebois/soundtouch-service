@@ -649,7 +649,8 @@ def test_off_time_moved_later_the_same_day_is_due_again():
         return scheduled_off.routine_off_due('Room', moved, monday_2100, '21:00', [entry])
 
     assert due(ran)
-    assert not due({**ran, 'state': 'pending'})
+    assert due({**ran, 'state': 'pending'})
+    assert not due({**ran, 'state': 'dispatching'})
     assert not due({**ran, 'end': monday_2100})
 
 
@@ -685,3 +686,22 @@ def test_off_leaves_another_routines_relay_radio_alone(device, radio):
     assert routine_off.begin('A', None, routine(speaker_id='A'), False) == (
         None, 'other_routine_owns_speaker')
     assert device[1] == calls and playback.current(other)
+
+
+def test_an_end_that_finds_a_shutdown_running_retries_until_the_speaker_is_settled(monkeypatch, speaker):
+    speaker.listen(MANUAL)
+    running = playback.begin('Room', 'Earlier', 'ABC')
+    running['outcome']['scheduled_shutdown'] = True
+    monkeypatch.setattr(jobs, 'CONTROL_WORKER_POOL', Pool())
+    settings = routine(on=None)
+    monkeypatch.setattr(jobs, 'current_config', {'Room': [settings]})
+    with jobs._end_lock:
+        jobs._scheduled_ends['run'] = {'speaker': 'Room', 'schedule': settings, 'end': 500.0,
+                                       'state': 'pending', 'reason': None, 'late_seconds': 0.0}
+    jobs._reconcile_ends(500.0)
+    assert jobs._scheduled_ends['run']['state'] == 'pending'
+    assert speaker.calls == []
+    playback.finish(running, 'canceled', 'playback_changed')
+    jobs._reconcile_ends(501.0)
+    assert speaker.calls.count(POWER) == 1
+    assert speaker.status == 'Standby'
