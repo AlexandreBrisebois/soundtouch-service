@@ -324,8 +324,8 @@ def test_trigger_returns_accepted_operation_and_reuses_duplicate_identity(monkey
 def test_trigger_reports_unavailable_worker_and_does_not_fall_back(monkeypatch):
     client = create_test_app().test_client()
     monkeypatch.setattr("app.api.routes.jobs.get_current_config", lambda: {"Living Room": [{"name": "Morning"}]})
-    monkeypatch.setattr("app.api.routes.jobs.queue_on", lambda *_a, **_kw: None)
-    monkeypatch.setattr("app.api.routes.jobs.auto_on_job", lambda *_a, **_kw: pytest.fail("Must not run synchronously"))
+    monkeypatch.setattr("app.api.routes.jobs.BACKGROUND_WORKER_POOL", None)
+    monkeypatch.setattr("app.api.routes.jobs.playback.run_on", lambda *_a, **_kw: pytest.fail("Must not run synchronously"))
 
     response = client.post("/api/Living Room/schedules/Morning/trigger")
 
