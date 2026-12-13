@@ -1,6 +1,9 @@
+from app.core import playback
 from app.scheduler import jobs
+from tests.test_playback_operations import device as device  # noqa: F401
 import json
 import logging
+from concurrent.futures import Future
 from datetime import datetime
 
 import pytest
@@ -577,3 +580,122 @@ def test_scheduled_end_persists_and_restores_safely_across_restart(tmp_path, mon
     assert power_calls == []
     assert playback.last('Room')['state'] == 'canceled'
     assert playback.last('Room')['reason'] == 'volume_changed'
+
+
+class InlinePool:
+    def submit(self, callback, *args, **kwargs):
+        future = Future()
+        try:
+            future.set_result(callback(*args, **kwargs))
+        except Exception as error:
+            future.set_exception(error)
+        return future
+
+
+@pytest.fixture
+def sleep_timers(monkeypatch):
+    timers = []
+
+    class Timer:
+        def __init__(self, interval, function, args):
+            self.interval, self.function, self.args = interval, function, args
+            timers.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            pass
+
+        def fire(self):
+            self.function(*self.args)
+
+    monkeypatch.setattr(jobs.threading, 'Timer', Timer)
+    monkeypatch.setattr(jobs, 'CONTROL_WORKER_POOL', InlinePool())
+    yield timers
+    jobs.cancel_sleep_timer('Room')
+
+
+def playing_room(device, monkeypatch):
+    state, _, calls = device
+    state.update(status='Playing', source_type='AUX', content_identity={'source': 'AUX'})
+
+    def power(_, **kw):
+        calls.append(('power', 1))
+        state.update(status='Standby', source_type='STANDBY')
+        return True
+
+    monkeypatch.setattr(playback.control, 'power_action', power)
+
+
+def test_fired_sleep_timer_fades_the_playing_room_down_and_powers_it_off(
+        device, sleep_timers, monkeypatch):
+    playing_room(device, monkeypatch)
+    jobs.schedule_sleep_timer('Room', 30, fade_out_seconds=120)
+    assert sleep_timers[0].interval == 1800
+    assert device[2] == []
+    sleep_timers[0].fire()
+    levels = [value for name, value in device[2] if name == 'volume']
+    assert levels == sorted(levels, reverse=True) and len(levels) > 1 and levels[-1] == 0
+    assert device[2][-1] == ('power', 1)
+    outcome = jobs.get_last_outcome('Room')
+    assert outcome['schedule_name'] == 'Sleep Timer'
+    assert outcome['state'] == 'completed'
+    assert outcome['reason'] == 'speaker_reported_standby'
+    assert jobs.get_sleep_timer('Room') == {'speaker': 'Room', 'active': False}
+
+
+def test_fired_sleep_timer_leaves_a_standby_room_alone(device, sleep_timers):
+    jobs.schedule_sleep_timer('Room', 1)
+    sleep_timers[0].fire()
+    assert device[2] == []
+    assert jobs.get_last_outcome('Room') is None
+    assert jobs.get_sleep_timer('Room')['active'] is False
+
+
+def test_replaced_sleep_timer_cannot_stop_the_room(device, sleep_timers, monkeypatch):
+    playing_room(device, monkeypatch)
+    jobs.schedule_sleep_timer('Room', 1)
+    jobs.schedule_sleep_timer('Room', 60)
+    sleep_timers[0].fire()
+    assert device[2] == []
+    assert jobs.get_sleep_timer('Room')['minutes'] == 60
+
+
+def test_manual_control_reaches_the_speaker_and_cancels_automation(device):
+    playback.begin('Room', 'Morning')
+    addresses = []
+    assert jobs.manual_control('Room', lambda ip: addresses.append(ip) or True) is True
+    assert addresses == ['fake']
+    assert jobs.get_last_outcome('Room')['state'] == 'canceled'
+    assert jobs.get_last_outcome('Room')['reason'] == 'manual_override'
+
+
+@pytest.mark.parametrize('submit', [jobs.submit_background_task, jobs.submit_control_task])
+def test_failed_worker_task_is_logged_without_its_message(monkeypatch, caplog, submit):
+    monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', InlinePool())
+    monkeypatch.setattr(jobs, 'CONTROL_WORKER_POOL', InlinePool())
+
+    def explode():
+        raise ValueError('private-token')
+
+    with caplog.at_level(logging.ERROR):
+        assert submit(explode) is True
+    assert 'Background task failed (ValueError).' in caplog.messages
+    assert 'private-token' not in caplog.text
+
+
+def test_successful_and_canceled_worker_tasks_log_no_failure(monkeypatch, caplog):
+    canceled = Future()
+    canceled.cancel()
+
+    class Pool:
+        def submit(self, callback):
+            return canceled
+
+    with caplog.at_level(logging.ERROR):
+        monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', InlinePool())
+        assert jobs.submit_background_task(lambda: None)
+        monkeypatch.setattr(jobs, 'BACKGROUND_WORKER_POOL', Pool())
+        assert jobs.submit_background_task(lambda: None)
+    assert not caplog.records
